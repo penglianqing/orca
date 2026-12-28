@@ -372,8 +372,22 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
 
   // MARK: - Image Coordinate Alignment
 
+  /// Reserves clean clearance below the image for iPad's floating PKToolPicker so landscape and
+  /// portrait screenshots remain fully unobstructed and never jump when switching tool modes.
+  private var stageBottomClearance: CGFloat {
+    let obscured = toolPicker.frameObscured(in: stageContainerView)
+    let obscuredHeight = obscured.isNull ? 0 : max(0, stageContainerView.bounds.maxY - obscured.minY)
+    return max(108, obscuredHeight + 16)
+  }
+
   private func syncImageStageLayout() {
-    let insetBounds = stageContainerView.bounds.insetBy(dx: 16, dy: 16)
+    let bounds = stageContainerView.bounds
+    let insetBounds = CGRect(
+      x: bounds.minX + 16,
+      y: bounds.minY + 16,
+      width: max(0, bounds.width - 32),
+      height: max(0, bounds.height - 16 - stageBottomClearance)
+    )
     let nextRect = OrcaAnnotationGeometry.aspectFitRect(for: baseImage.size, in: insetBounds)
     guard nextRect.width > 1, nextRect.height > 1 else { return }
 
@@ -386,20 +400,25 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
 
     currentImageRect = nextRect
     imageView.frame = nextRect
-    canvasView.frame = nextRect
     overlayView.frame = nextRect
 
-    reprojectCanonicalDrawingIntoCanvas()
+    // Bind PKCanvasView to fixed canonical image bounds scaled directly onto imageRect.
+    // This keeps PencilKit strokes natively in canonical image coordinates with zero
+    // stroke-UUID cache staleness or drift across rotations and Split View resizes.
+    let scale = nextRect.width / canonicalSize.width
+    canvasView.transform = .identity
+    canvasView.bounds = CGRect(origin: .zero, size: canonicalSize)
+    canvasView.center = CGPoint(x: nextRect.midX, y: nextRect.midY)
+    canvasView.contentSize = canonicalSize
+    canvasView.contentOffset = .zero
+    canvasView.transform = CGAffineTransform(scaleX: scale, y: scale)
+
     overlayView.setNeedsDisplay()
   }
 
-  private func reprojectCanonicalDrawingIntoCanvas() {
-    guard currentImageRect.width > 0, canonicalSize.width > 0 else { return }
-    let scale = currentImageRect.width / canonicalSize.width
+  private func syncCanvasFromCanonicalDrawing() {
     isSynchronizingCanvas = true
-    canvasView.drawing = canonicalDrawing.transformed(
-      using: CGAffineTransform(scaleX: scale, y: scale)
-    )
+    canvasView.drawing = canonicalDrawing
     isSynchronizingCanvas = false
   }
 
@@ -459,7 +478,7 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     canonicalDrawing = snapshot.canonicalDrawing
     arrows = snapshot.arrows
     texts = snapshot.texts
-    reprojectCanonicalDrawingIntoCanvas()
+    syncCanvasFromCanonicalDrawing()
     overlayView.arrows = arrows
     overlayView.texts = texts
     updateToolbarState()
@@ -489,16 +508,20 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     callback(outcome)
   }
 
-  // MARK: - PKCanvasViewDelegate
+  // MARK: - PKCanvasViewDelegate & PKToolPickerObserver
+
+  func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) {
+    syncImageStageLayout()
+  }
 
   func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-    guard !isSynchronizingCanvas, currentImageRect.width > 0, canonicalSize.width > 0 else {
+    guard !isSynchronizingCanvas else {
       return
     }
-    let scale = canonicalSize.width / currentImageRect.width
-    let nextCanonical = canvasView.drawing.transformed(
-      using: CGAffineTransform(scaleX: scale, y: scale)
-    )
+    let nextCanonical = canvasView.drawing
+    if nextCanonical.dataRepresentation() == canonicalDrawing.dataRepresentation() {
+      return
+    }
     pushUndoSnapshot(currentSnapshot())
     canonicalDrawing = nextCanonical
     updateToolbarState()
@@ -671,7 +694,7 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     canonicalDrawing = PKDrawing()
     arrows = []
     texts = []
-    reprojectCanonicalDrawingIntoCanvas()
+    syncCanvasFromCanonicalDrawing()
     overlayView.arrows = []
     overlayView.texts = []
     updateToolbarState()

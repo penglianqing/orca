@@ -128,10 +128,10 @@ enum OrcaAnnotationRenderer {
     guard length >= 2 else { return }
 
     let minEdge = max(min(size.width, size.height), 1)
-    let shaftWidth = max(3.5, min(14.0, minEdge * 0.0095))
-    let headLength = min(length * 0.55, max(16.0, shaftWidth * 4.2))
+    let shaftWidth = max(3.0, minEdge * 0.0095)
+    let headLength = min(length * 0.55, max(shaftWidth * 4.2, minEdge * 0.038))
     let headHalfWidth = headLength * 0.42
-    let haloPadding = max(2.2, shaftWidth * 0.55)
+    let haloPadding = max(1.8, shaftWidth * 0.55)
 
     let ux = dx / length
     let uy = dy / length
@@ -184,7 +184,7 @@ enum OrcaAnnotationRenderer {
 
   static func textLayout(for item: OrcaAnnotationText, in size: CGSize) -> OrcaAnnotationTextLayout {
     let minEdge = max(min(size.width, size.height), 1)
-    let fontSize = max(14.0, min(42.0, minEdge * 0.036))
+    let fontSize = max(13.0, minEdge * 0.036)
     let font = UIFont.systemFont(ofSize: fontSize, weight: .bold)
     let padX = fontSize * 0.62
     let padY = fontSize * 0.34
