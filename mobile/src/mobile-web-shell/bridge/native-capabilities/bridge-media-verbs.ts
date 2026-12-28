@@ -77,6 +77,20 @@ export const mediaNameResultSchema = z.strictObject({
   name: z.string().min(1).max(BRIDGE_MEDIA_NAME_MAX_CHARS).nullable()
 })
 
+export const BRIDGE_MEDIA_DRAW_VERB = 'native.media.draw'
+
+// Optional localized toolbar labels for the native PencilKit sheet; older/default callers may send {}.
+export const mediaDrawParamsSchema = z.strictObject({
+  title: z.string().min(1).max(120).optional(),
+  cancelLabel: z.string().min(1).max(64).optional(),
+  doneLabel: z.string().min(1).max(64).optional(),
+  undoLabel: z.string().min(1).max(64).optional(),
+  redoLabel: z.string().min(1).max(64).optional(),
+  clearLabel: z.string().min(1).max(64).optional()
+})
+
+export type BridgeMediaDrawParams = z.infer<typeof mediaDrawParamsSchema>
+
 // Optional verb: reports skipped items from a partial multi-select without breaking strict mediaPickResultSchema for older pages.
 export const mediaSkippedParamsSchema = z.strictObject({})
 

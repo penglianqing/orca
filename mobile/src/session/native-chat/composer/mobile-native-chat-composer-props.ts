@@ -47,6 +47,7 @@ export type MobileNativeChatComposerProps = MobileNativeChatMicProps & {
   /** A structured chat's context-window readout; null hides the ring. */
   contextUsage?: NativeChatContextUsageSummary | null
   onAttachImage?: () => void
+  onCreateDrawing?: () => void
   /** Images pasted into the field attach like a Photos pick. */
   onPasteImages?: (paste: MobilePastedImages) => void
   attachments?: PendingNativeChatImage[]

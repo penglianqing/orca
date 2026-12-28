@@ -6,6 +6,7 @@ import {
   Image,
   Package,
   Paperclip,
+  Pencil,
   PencilRuler,
   Plus,
   Terminal
@@ -16,6 +17,7 @@ import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { useKeyboardPersistingTaps } from '../../../../platform/keyboard/keyboard-persisting-taps'
 import { BottomDrawer } from '../../../../components/bottom-drawer/BottomDrawer'
+import { ActionSheetModal } from '../../../../components/sheets/ActionSheetModal'
 import { SheetHeader } from '../../../../components/nav-bar/SheetHeader'
 import { LIST_LEADING_INSET, ListGroup, ListRow } from '../../../../components/list/ListGroup'
 import { useRailButtonStyle } from '../../../../components/nav-bar/NavBarButton'
@@ -25,6 +27,7 @@ import {
   COMPOSER_CONTROL_HIT_SLOP,
   composerInputStylesSheet as inputStylesSheet
 } from '../../../../components/composer-input/composer-input-styles'
+import { mobileNativeChatAttachActions } from './mobile-native-chat-attach-actions'
 
 /** Plan mode as the + sheet's switch; absent where the chat has none. */
 export type MobileNativeChatPlanSwitch = {
@@ -74,6 +77,7 @@ function AttachPress({ label, isAttaching, disabled, onPress }: AttachPressProps
 /** The composer's + button: the add-to-message sheet in a structured chat, else the photo library. */
 export function MobileNativeChatComposerAttachButton({
   onAttachImage,
+  onCreateDrawing,
   onAttachFiles,
   structured,
   isAttaching,
@@ -85,6 +89,7 @@ export function MobileNativeChatComposerAttachButton({
   rail = false
 }: {
   onAttachImage: (() => void) | undefined
+  onCreateDrawing?: (() => void) | undefined
   onAttachFiles: (() => void) | undefined
   structured: boolean
   isAttaching: boolean
@@ -102,9 +107,10 @@ export function MobileNativeChatComposerAttachButton({
   const t = useMobileTranslation()
   const [attachOpen, setAttachOpen] = useState(false)
   const hadFocus = useRef(false)
-  // A terminal-backed chat has only photos to add, so its + opens the library at once.
+  // A terminal-backed chat has only photos (and on iPad, drawing) to add.
   const sheet = structured ? menu : undefined
-  const open = sheet ? () => setAttachOpen(true) : onAttachImage
+  const usesCompactSheet = !sheet && Boolean(onAttachImage && onCreateDrawing)
+  const open = sheet || usesCompactSheet ? () => setAttachOpen(true) : (onAttachImage ?? onCreateDrawing)
   if (!open) {
     return null
   }
@@ -116,7 +122,7 @@ export function MobileNativeChatComposerAttachButton({
   const button = (
     <AttachPress
       label={
-        sheet
+        sheet || usesCompactSheet
           ? t('chat.composer.addToMessage', 'Add to message')
           : t('chat.composer.attachImage', 'Attach image')
       }
@@ -139,9 +145,26 @@ export function MobileNativeChatComposerAttachButton({
           }}
           sheet={sheet}
           onPhotos={onAttachImage}
+          onCreateDrawing={onCreateDrawing}
           onFiles={onAttachFiles}
           plan={plan}
           onGoal={onGoal}
+        />
+      ) : usesCompactSheet ? (
+        <ActionSheetModal
+          visible={attachOpen}
+          onClose={() => setAttachOpen(false)}
+          actions={mobileNativeChatAttachActions({
+            onPhotos: onAttachImage,
+            onDrawing: onCreateDrawing
+              ? () => {
+                  Keyboard.dismiss()
+                  onCreateDrawing()
+                }
+              : undefined,
+            onFiles: undefined,
+            t
+          })}
         />
       ) : null}
     </>
@@ -154,6 +177,7 @@ function AddToMessageSheet({
   onDismissed,
   sheet,
   onPhotos,
+  onCreateDrawing,
   onFiles,
   plan,
   onGoal
@@ -164,6 +188,7 @@ function AddToMessageSheet({
   onDismissed: () => void
   sheet: AddSheet
   onPhotos: (() => void) | undefined
+  onCreateDrawing: (() => void) | undefined
   onFiles: (() => void) | undefined
   plan: MobileNativeChatPlanSwitch | undefined
   onGoal: (() => void) | undefined
@@ -219,7 +244,7 @@ function AddToMessageSheet({
       dragContentToDismiss
     >
       <SheetHeader title={t('chat.composer.addToMessage', 'Add to message')} />
-      {onPhotos || onFiles ? (
+      {onPhotos || onCreateDrawing || onFiles ? (
         <ListGroup separatorInset={LIST_LEADING_INSET} style={styles.group}>
           {onPhotos ? (
             <ListRow
@@ -227,6 +252,17 @@ function AddToMessageSheet({
               title={t('session.nativeChatAttachActions.photos', 'Photos')}
               leading={icon(Image)}
               onPress={closeThen(onPhotos, afterCloseRef)}
+            />
+          ) : null}
+          {onCreateDrawing ? (
+            <ListRow
+              key="drawing"
+              title={t('session.nativeChatAttachActions.createDrawing', 'Create Drawing')}
+              leading={icon(Pencil)}
+              onPress={closeThen(() => {
+                Keyboard.dismiss()
+                onCreateDrawing()
+              })}
             />
           ) : null}
           {onFiles ? (

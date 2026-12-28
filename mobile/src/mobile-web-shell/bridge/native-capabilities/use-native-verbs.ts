@@ -6,12 +6,14 @@ import {
   markRpcDeliveryUnknown
 } from '../../../transport/rpc/rpc-delivery-ambiguity'
 import {
+  BRIDGE_MEDIA_DRAW_VERB,
   mediaNameResultSchema,
   mediaPickResultSchema,
   mediaReadResultSchema,
   mediaReleaseResultSchema,
   mediaSkippedResultSchema,
   type BridgeMediaChunk,
+  type BridgeMediaDrawParams,
   type BridgeMediaItem,
   type BridgeMediaSkipped,
   type BridgeMediaSource
@@ -58,11 +60,14 @@ export type NativeVerbs = {
   canReadClipboardText: boolean
   // Require pick/read/release together; swallowed release refusal would retain every staged file until TTL and exhaust eight handles. Clipboard image availability uses the same complete path.
   canPickMedia: boolean
+  // Granted only on iPad shells with the native PencilKit module available.
+  canDrawMedia: boolean
   canNameMedia: boolean
   canReadMediaSkipped: boolean
   writeClipboardText: (value: string) => Promise<boolean>
   readClipboardText: () => Promise<string>
   pickMedia: (source: BridgeMediaSource, multiple: boolean) => Promise<readonly BridgeMediaItem[]>
+  drawMedia: (params?: BridgeMediaDrawParams) => Promise<readonly BridgeMediaItem[]>
   readMedia: (handle: string, offset: number, length: number) => Promise<BridgeMediaChunk>
   releaseMedia: (handle: string) => Promise<boolean>
   nameMedia: (handle: string) => Promise<string | null>
@@ -198,6 +203,8 @@ export function useNativeVerbs(): NativeVerbs {
       canReadClipboardText,
       canPickMedia:
         has('native.media.pick') && has('native.media.read') && has('native.media.release'),
+      canDrawMedia:
+        has(BRIDGE_MEDIA_DRAW_VERB) && has('native.media.read') && has('native.media.release'),
       canNameMedia: has('native.media.name'),
       canReadMediaSkipped: has('native.media.skipped'),
       writeClipboardText: async (value) =>
@@ -206,6 +213,8 @@ export function useNativeVerbs(): NativeVerbs {
         (await call('native.clipboard.read', { mime }, clipboardReadResultSchema)).value,
       pickMedia: async (source, multiple) =>
         (await call('native.media.pick', { source, multiple }, mediaPickResultSchema)).items,
+      drawMedia: async (params = {}) =>
+        (await call(BRIDGE_MEDIA_DRAW_VERB, params, mediaPickResultSchema)).items,
       readMedia: (handle, offset, length) =>
         call('native.media.read', { handle, offset, length }, mediaReadResultSchema),
       releaseMedia: async (handle) =>

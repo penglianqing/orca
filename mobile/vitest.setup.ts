@@ -14,7 +14,9 @@ vi.mock('react-native-svg', () => ({
   Stop: 'Stop'
 }))
 
-// The reserved-regions module is iOS-only native code; tests run as a platform without it.
+// The reserved-regions and pencilkit modules are iOS-only native code; tests run as a platform without them.
 vi.mock('./modules/orca-reserved-regions/src', () => ({ OrcaReservedRegions: null }))
+vi.mock('./modules/orca-pencilkit/src', () => ({ OrcaPencilKit: null }))
+vi.mock('./modules/orca-pencilkit/src/index', () => ({ OrcaPencilKit: null }))
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

@@ -4696,8 +4696,14 @@
       "previewTruncated": "預覽內容已截斷。",
       "readOnly": "唯讀"
     },
+    "drawingCanvas": {
+      "clear": "清除",
+      "redo": "重做",
+      "undo": "還原"
+    },
     "nativeChatAttachActions": {
       "commands": "命令",
+      "createDrawing": "建立手繪",
       "plan": "先擬定計畫",
       "goal": "設定目標",
       "files": "檔案",

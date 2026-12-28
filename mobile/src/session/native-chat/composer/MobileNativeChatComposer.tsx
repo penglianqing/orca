@@ -84,6 +84,7 @@ export function MobileNativeChatComposer({
   sessionOptions,
   contextUsage = null,
   onAttachImage,
+  onCreateDrawing,
   onPasteImages,
   attachments = NO_ATTACHMENTS,
   imageSource,
@@ -397,6 +398,7 @@ export function MobileNativeChatComposer({
               >
                 <MobileNativeChatComposerAttachButton
                   onAttachImage={onAttachImage}
+                  onCreateDrawing={onCreateDrawing}
                   onAttachFiles={structured?.onAttachFiles}
                   structured={structured !== null}
                   isAttaching={isAttaching}

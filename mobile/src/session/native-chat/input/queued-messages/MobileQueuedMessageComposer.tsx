@@ -170,6 +170,13 @@ export function MobileQueuedMessageComposer({
               }
             : undefined
         }
+        onCreateDrawing={
+          editor.imagesCapable && canUpload && images.canCreateDrawing
+            ? () => {
+                void images.attachImage('drawing')
+              }
+            : undefined
+        }
         onPasteImages={
           editor.imagesCapable && canUpload ? (paste) => void images.attachImage(paste) : undefined
         }

@@ -1,10 +1,11 @@
-import { Image, Paperclip } from 'lucide-react-native'
+import { Image, Paperclip, Pencil } from 'lucide-react-native'
 import type { ActionSheetAction } from '../../../../components/sheets/ActionSheetModal'
 import type { Translate } from '../../../../i18n/mobile-i18n'
 
 // Dismiss the sheet before opening pickers because iOS cannot present them over its Modal.
 export function mobileNativeChatAttachActions(args: {
   onPhotos: (() => void) | undefined
+  onDrawing?: (() => void) | undefined
   onFiles: (() => void) | undefined
   t: Translate
 }): ActionSheetAction[] {
@@ -16,6 +17,15 @@ export function mobileNativeChatAttachActions(args: {
       icon: Image,
       closeBeforePress: true,
       onPress: args.onPhotos
+    })
+  }
+  if (args.onDrawing) {
+    actions.push({
+      id: 'drawing',
+      label: args.t('session.nativeChatAttachActions.createDrawing', 'Create Drawing'),
+      icon: Pencil,
+      closeBeforePress: true,
+      onPress: args.onDrawing
     })
   }
   if (args.onFiles) {

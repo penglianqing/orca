@@ -25,6 +25,7 @@ import {
   type PickedMobileFile,
   type PickedMobileImage
 } from './media-picker-contract'
+import { drawingCanvasLabels } from '../drawing/drawing-canvas-labels'
 import { isPickedImageMime, mobilePickedFileFallbackName } from './mobile-picked-file-name'
 
 // Read staged handles in chunks because images exceed reply caps; release every handle, including unused extras, before the eight-item registry fills.
@@ -68,6 +69,9 @@ async function pickImageItems(
   multiple: boolean
 ): Promise<readonly BridgeMediaItem[]> {
   try {
+    if (source === 'drawing') {
+      return await verbs.drawMedia(drawingCanvasLabels())
+    }
     return await verbs.pickMedia(source, multiple)
   } catch (error) {
     throw mapImageMediaVerbError(error)
@@ -218,6 +222,7 @@ export function useMediaPicker(): MediaPicker {
 
   return useMemo<MediaPicker>(
     () => ({
+      canCreateDrawing: verbs.canDrawMedia,
       pickImage: async (source) => {
         for await (const image of readPicked(
           verbs,
@@ -231,7 +236,10 @@ export function useMediaPicker(): MediaPicker {
       pickImages: (source) => ({
         async *[Symbol.asyncIterator]() {
           const items = await pickImageItems(verbs, source, true)
-          const skipped = await captureLastPickSkipped(verbs)
+          const skipped =
+            source === 'drawing'
+              ? { ok: true as const, skipped: null }
+              : await captureLastPickSkipped(verbs)
           yield* readPicked(verbs, items, source)
           throwSkippedImageError(skipped)
         }

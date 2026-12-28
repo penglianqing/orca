@@ -378,6 +378,11 @@ export function MobileNativeChatOverlayContent({
                           ? () => void images.attachImage('library')
                           : undefined
                       }
+                      onCreateDrawing={
+                        controller.nativeChatAcceptsImages && images.canCreateDrawing
+                          ? () => void images.attachImage('drawing')
+                          : undefined
+                      }
                       onPasteImages={
                         controller.nativeChatAcceptsImages
                           ? (paste) => void images.attachImage(paste)

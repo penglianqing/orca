@@ -3,6 +3,10 @@ import * as DocumentPicker from 'expo-document-picker'
 import { Directory, File as FsFile, Paths } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import { agentReadableLibraryImageOptions } from '../../files/attachments/mobile-image-source-picker'
+import {
+  isNativePencilKitDrawingSupported,
+  openNativePencilKitCanvas
+} from '../drawing/native-pencilkit'
 import type { MediaHandleRegistry } from '../../mobile-web-shell/native-capabilities/media-handle-registry'
 import type { NativeMediaDeps } from './native-media'
 
@@ -72,6 +76,22 @@ export function nativeMediaDeviceDeps(
     // DocumentPicker has no selection cap; enforce remaining room again before staging and minting.
     launchFiles: ({ multiple }) =>
       DocumentPicker.getDocumentAsync({ type: '*/*', multiple, copyToCacheDirectory: true }),
+    ...(isNativePencilKitDrawingSupported()
+      ? {
+          launchDrawing: async (options) => {
+            const result = await openNativePencilKitCanvas(options)
+            if (result === null) {
+              return null
+            }
+            return {
+              uri: result.uri,
+              mimeType: result.mimeType,
+              width: result.width,
+              height: result.height
+            }
+          }
+        }
+      : {}),
     readClipboardImage: () => Clipboard.getImageAsync({ format: 'png' }),
     stageBase64: async (base64) => {
       const file = stagedMediaFile('png')

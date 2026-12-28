@@ -8,6 +8,10 @@ import {
   assertClipboardImageByteLengthWithinLimit
 } from '#shared/clipboard/clipboard-image'
 import { MobileImageBase64Accumulator } from './mobile-image-base64-accumulator'
+import type { OrcaPencilKitDrawingResult } from '../../../modules/orca-pencilkit/src/index'
+import { drawingCanvasLabels } from '../../platform/drawing/drawing-canvas-labels'
+import { openNativePencilKitCanvas } from '../../platform/drawing/native-pencilkit'
+import type { DrawingCanvasLabels } from '../../platform/drawing/pencilkit-availability'
 import { isPickedImageMime } from '../../platform/media-picking/mobile-picked-file-name'
 import type {
   MobileImageSource,
@@ -175,9 +179,28 @@ async function* pickFromFiles(
   }
 }
 
+async function* pickFromDrawing(
+  launch: (
+    labels?: Partial<DrawingCanvasLabels>
+  ) => Promise<OrcaPencilKitDrawingResult | null> = openNativePencilKitCanvas,
+  createFile: MobileImageFileFactory = defaultMobileImageFileFactory
+): AsyncGenerator<PickedMobileImage> {
+  const result = await launch(drawingCanvasLabels())
+  if (result === null || !result.uri) {
+    return
+  }
+  const base64 = await readUriAsBase64(result.uri, undefined, createFile)
+  if (base64) {
+    yield { base64, uri: result.uri, mime: result.mimeType }
+  }
+}
+
 type MobileImagePickerDeps = {
   readonly launchLibrary?: typeof ImagePicker.launchImageLibraryAsync
   readonly launchFiles?: typeof DocumentPicker.getDocumentAsync
+  readonly launchDrawing?: (
+    labels?: Partial<DrawingCanvasLabels>
+  ) => Promise<OrcaPencilKitDrawingResult | null>
   readonly createFile?: MobileImageFileFactory
 }
 
@@ -188,6 +211,9 @@ function pickMobileImagesWithMode(
 ): AsyncIterable<PickedMobileImage> {
   if (source === 'library') {
     return pickFromLibrary(multiple, deps?.launchLibrary, deps?.createFile)
+  }
+  if (source === 'drawing') {
+    return pickFromDrawing(deps?.launchDrawing, deps?.createFile)
   }
   return pickFromFiles(multiple, deps?.launchFiles, deps?.createFile)
 }

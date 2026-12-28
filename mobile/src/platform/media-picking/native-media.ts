@@ -1,12 +1,15 @@
 import { FileMode } from 'expo-file-system'
 import {
+  BRIDGE_MEDIA_DRAW_VERB,
   BRIDGE_MEDIA_NAME_MAX_CHARS,
   BRIDGE_MEDIA_READ_MAX_BYTES,
+  mediaDrawParamsSchema,
   mediaNameParamsSchema,
   mediaPickParamsSchema,
   mediaReadParamsSchema,
   mediaReleaseParamsSchema,
   mediaSkippedParamsSchema,
+  type BridgeMediaDrawParams,
   type BridgeMediaSkipped,
   type BridgeMediaSource
 } from '../../mobile-web-shell/bridge/native-capabilities/bridge-media-verbs'
@@ -49,6 +52,7 @@ export type NativeMediaDeps = {
   // Bound selection by remaining registry room when the picker supports a limit.
   readonly launchLibrary: (options: { multiple: boolean; limit: number }) => Promise<PickerResult>
   readonly launchFiles: (options: { multiple: boolean; limit: number }) => Promise<PickerResult>
+  readonly launchDrawing?: (options: BridgeMediaDrawParams) => Promise<PickedAsset | null>
   readonly readClipboardImage: () => Promise<{
     readonly data: string
     readonly size?: { readonly width: number; readonly height: number }
@@ -294,6 +298,39 @@ export function createNativeMediaVerbServer(
         lastPickSkipped = { generation, skipped }
       }
       return { items }
+    }
+    if (verb === BRIDGE_MEDIA_DRAW_VERB) {
+      const options = mediaDrawParamsSchema.parse(params)
+      if (!deps.launchDrawing) {
+        throw new BridgeNativeVerbRefusedError(
+          'native_verb_ungranted',
+          'drawing is not available on this device'
+        )
+      }
+      if (deps.registry.remainingCapacity() <= 0) {
+        throw new BridgeNativeVerbRefusedError(
+          'native_media_handle_cap',
+          'this page is holding every staged item it may; release one before picking again'
+        )
+      }
+      const generation = deps.registry.generation
+      const isCurrent = (): boolean => deps.registry.generation === generation
+      const drawn = await deps.launchDrawing(options)
+      if (drawn === null) {
+        return { items: [] }
+      }
+      if (!isCurrent()) {
+        discardOwnedAssets([drawn])
+        return { items: [] }
+      }
+      const { staged } = await stage([drawn], false)
+      if (!isCurrent()) {
+        for (const item of staged) {
+          discardQuietly(item.uri)
+        }
+        return { items: [] }
+      }
+      return { items: deps.registry.mint(staged) }
     }
     if (verb === 'native.media.read') {
       const { handle, offset, length } = mediaReadParamsSchema.parse(params)

@@ -3443,8 +3443,14 @@
       "uncommittedFiles_other": "{{count}} uncommitted",
       "viewedOfCount": "{{viewedCount}} of {{count}} viewed"
     },
+    "drawingCanvas": {
+      "undo": "Undo",
+      "redo": "Redo",
+      "clear": "Clear"
+    },
     "nativeChatAttachActions": {
       "photos": "Photos",
+      "createDrawing": "Create Drawing",
       "files": "Files",
       "workspaceFile": "Workspace file",
       "skills": "Skills",

@@ -59,6 +59,7 @@ export function useMobileNativeChatImageUpload(args: {
 }): {
   attachImage: (source: MobileImageSource | MobilePastedImages) => Promise<void>
   isAttaching: boolean
+  canCreateDrawing: boolean
 } {
   const {
     activeHandleRef,
@@ -268,5 +269,5 @@ export function useMobileNativeChatImageUpload(args: {
     ]
   )
 
-  return { attachImage, isAttaching }
+  return { attachImage, isAttaching, canCreateDrawing: picker.canCreateDrawing === true }
 }

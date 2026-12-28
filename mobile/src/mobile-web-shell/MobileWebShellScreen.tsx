@@ -27,6 +27,7 @@ import { usePublishKeyboardInset } from './page-geometry/use-publish-keyboard-in
 import { useNativeDeviceVerbs } from '../platform/use-native-device-verbs'
 import { useNativeHostFileVerbs } from '../platform/host-file-handoff/use-native-host-file-verbs'
 import { useSupportedVideoSave } from '../platform/file-sharing/native-file-share'
+import { useSupportedDrawing } from '../platform/drawing/native-pencilkit'
 import { useNativeImageActions } from '../platform/image-actions/native-image-actions'
 import { processDeviceStore } from '../device-store/device-store'
 import { serveDeviceStoreVerb } from './native-capabilities/device-store-verb-server'
@@ -290,6 +291,9 @@ export function MobileWebShellScreen({
     openPageRoute
   )
 
+  const videoGrants = useSupportedVideoSave({ routeGrants, pageRouteGrants })
+  const effectiveGrants = useSupportedDrawing(videoGrants)
+
   const bridge = useMobileWebShellBridge({
     hostId,
     hostStatus,
@@ -303,7 +307,7 @@ export function MobileWebShellScreen({
     fontScale,
     uiLocale,
     pageRoutes,
-    ...useSupportedVideoSave({ routeGrants, pageRouteGrants }),
+    ...effectiveGrants,
     ownsHostArea,
     session: state,
     sessionEstablished: pageReady,

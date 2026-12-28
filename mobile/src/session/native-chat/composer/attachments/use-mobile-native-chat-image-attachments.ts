@@ -88,6 +88,7 @@ export type MobileNativeChatImageAttachments = {
   /** Pending chips for the active scope (tab) only. */
   readonly attachments: PendingNativeChatImage[]
   readonly isAttaching: boolean
+  readonly canCreateDrawing: boolean
   readonly attachImage: (source: MobileImageSource | MobilePastedImages) => Promise<void>
   readonly removeAttachment: (id: string) => void
   /** Ride any pending chips along with `text`, then submit; a rejected send keeps them. */
@@ -120,7 +121,7 @@ export function useMobileNativeChatImageAttachments({
   const pending = useMobileNativeChatDraftInputs(scopeKey, 'pending')
   const attachments = useMemo(() => [...images], [images])
 
-  const { attachImage } = useMobileNativeChatImageUpload({
+  const { attachImage, canCreateDrawing } = useMobileNativeChatImageUpload({
     client,
     activeHandleRef,
     getActiveWorktreeConnectionId,
@@ -278,6 +279,7 @@ export function useMobileNativeChatImageAttachments({
     phoneAttachments: Boolean(upload.attachmentSessionId),
     attachments,
     isAttaching: (pending ?? 0) > 0,
+    canCreateDrawing,
     attachImage,
     removeAttachment,
     sendNativeChat
