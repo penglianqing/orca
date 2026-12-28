@@ -45,6 +45,14 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
   } | null
   // iOS only: true while native interactive keyboard drag or its settle transition is active.
   onInteractiveKeyboardDragChange?: (event: NativeSyntheticEvent<{ active: boolean }>) => void
+  // iPad legacy-bundle compat: present only when PencilKit is available and the loaded desktop page lacks native.media.draw.
+  compatDrawingConfig?: {
+    readonly sheetTitle: string
+    readonly photosLabel: string
+    readonly filesLabel: string
+    readonly drawingLabel: string
+  } | null
+  onCompatDrawingAction?: (event: NativeSyntheticEvent<{ action: 'arm' | 'disarm' }>) => void
 }
 
 /** What a ref on the view carries. Expo puts the view's functions on the component prototype. */

@@ -52,8 +52,9 @@ public class OrcaPencilKitModule: Module {
       )
 
       self.isPresenting = true
-      let canvasController = OrcaPencilKitCanvasViewController(copy: copy) { [weak self] outcome in
-        self?.isPresenting = false
+      let module = self
+      let canvasController = OrcaPencilKitCanvasViewController(copy: copy) { [weak module] outcome in
+        module?.isPresenting = false
         switch outcome {
         case .exported(let result):
           promise.resolve(result.dictionary)
@@ -107,19 +108,19 @@ public class OrcaPencilKitModule: Module {
   }
 }
 
-final class OrcaPencilKitUnsupportedException: Exception {
+final class OrcaPencilKitUnsupportedException: Exception, @unchecked Sendable {
   override var reason: String {
     "PencilKit drawing canvas is only available on iPad"
   }
 }
 
-final class OrcaPencilKitBusyException: Exception {
+final class OrcaPencilKitBusyException: Exception, @unchecked Sendable {
   override var reason: String {
     "A drawing canvas is already presented"
   }
 }
 
-final class OrcaPencilKitPresenterUnavailableException: Exception {
+final class OrcaPencilKitPresenterUnavailableException: Exception, @unchecked Sendable {
   override var reason: String {
     "No active window scene is available to present the drawing canvas"
   }

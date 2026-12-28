@@ -1,4 +1,8 @@
+<<<<<<< HEAD
 import { useEffect, useLayoutEffect, type ReactNode } from 'react'
+=======
+import { useEffect, useLayoutEffect, useMemo } from 'react'
+>>>>>>> cf7a943cff9 (fix(mobile): bridge iPad PencilKit Create Drawing for stock desktop web bundles)
 import { Alert, Linking, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
@@ -27,7 +31,12 @@ import { usePublishKeyboardInset } from './page-geometry/use-publish-keyboard-in
 import { useNativeDeviceVerbs } from '../platform/use-native-device-verbs'
 import { useNativeHostFileVerbs } from '../platform/host-file-handoff/use-native-host-file-verbs'
 import { useSupportedVideoSave } from '../platform/file-sharing/native-file-share'
-import { useSupportedDrawing } from '../platform/drawing/native-pencilkit'
+import {
+  isNativePencilKitDrawingSupported,
+  useSupportedDrawing
+} from '../platform/drawing/native-pencilkit'
+import { createCompatDrawingArm } from '../platform/drawing/compat-drawing-arm'
+import { resolveCompatDrawingConfig } from '../platform/drawing/compat-drawing-config'
 import { useNativeImageActions } from '../platform/image-actions/native-image-actions'
 import { processDeviceStore } from '../device-store/device-store'
 import { serveDeviceStoreVerb } from './native-capabilities/device-store-verb-server'
@@ -182,11 +191,16 @@ export function MobileWebShellScreen({
     writeStorage,
     readWorkspaceKey
   } = usePageHostSnapshot(hostId, route.pathname, ownsHostArea)
+  const compatDrawingArm = useMemo(() => createCompatDrawingArm(), [])
+  useEffect(() => {
+    compatDrawingArm.disarm()
+  }, [compatDrawingArm, readySessionId])
   // Create the media registry before the bridge; staged files belong to this page session.
   const serveDeviceVerb = useNativeDeviceVerbs(
     readySessionId,
     hostId,
-    routeGrants.includes('native.media.skipped')
+    routeGrants.includes('native.media.skipped'),
+    compatDrawingArm.consume
   )
   const serveHostFile = useNativeHostFileVerbs(hostId, readySessionId)
   const serveImageAction = useNativeImageActions(readySessionId)
@@ -293,6 +307,15 @@ export function MobileWebShellScreen({
 
   const videoGrants = useSupportedVideoSave({ routeGrants, pageRouteGrants })
   const effectiveGrants = useSupportedDrawing(videoGrants)
+  const compatDrawingConfig = useMemo(
+    () =>
+      resolveCompatDrawingConfig({
+        drawingSupported: isNativePencilKitDrawingSupported(),
+        routeGrants: effectiveGrants.routeGrants,
+        t
+      }),
+    [effectiveGrants.routeGrants, t]
+  )
 
   const bridge = useMobileWebShellBridge({
     hostId,
@@ -460,6 +483,14 @@ export function MobileWebShellScreen({
         backEdgeSwipe={backClaimed}
         onBackEdgeSwipe={bridge.sendBack}
         backSwipeProgress={routeGrants.includes(BRIDGE_BACK_SWIPE_PROGRESS_GRANT)}
+        compatDrawingConfig={compatDrawingConfig}
+        onCompatDrawingAction={(event) => {
+          if (event.nativeEvent.action === 'arm') {
+            compatDrawingArm.arm()
+          } else {
+            compatDrawingArm.disarm()
+          }
+        }}
         onExternalNavigation={(event) => {
           // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
           const target = cancelledShellNavigationTarget(event.nativeEvent.url)

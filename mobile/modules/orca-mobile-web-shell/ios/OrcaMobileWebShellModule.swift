@@ -110,7 +110,7 @@ public class OrcaMobileWebShellModule: Module {
     }
 
     View(OrcaMobileWebShellView.self) {
-      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange")
+      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange", "onCompatDrawingAction")
 
       Prop("generationDirectory") { (view: OrcaMobileWebShellView, value: String) in
         view.setGenerationDirectory(value)
@@ -138,6 +138,10 @@ public class OrcaMobileWebShellModule: Module {
 
       Prop("chatDismissZone") { (view: OrcaMobileWebShellView, value: [String: Double]?) in
         view.setChatDismissZone(value)
+      }
+
+      Prop("compatDrawingConfig") { (view: OrcaMobileWebShellView, value: [String: String]?) in
+        view.setCompatDrawingConfig(value)
       }
 
       AsyncFunction("postBridgeMessage") {

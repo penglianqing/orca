@@ -8,6 +8,9 @@ import {
 import { BridgeNativeVerbRefusedError } from '../../mobile-web-shell/host-bridge/bridge-host-errors'
 import { MediaHandleRegistry } from '../../mobile-web-shell/native-capabilities/media-handle-registry'
 import { routeViewOf } from '../../mobile-web-shell/routing/page-route-policy'
+import type { Translate } from '../../i18n/mobile-i18n'
+import { createCompatDrawingArm } from './compat-drawing-arm'
+import { resolveCompatDrawingConfig } from './compat-drawing-config'
 import { isPencilKitDrawingAvailable } from './pencilkit-availability'
 
 vi.mock('expo-file-system', () => ({ FileMode: { ReadOnly: 'r' } }))
@@ -175,5 +178,141 @@ describe('native.media.draw bridge verb', () => {
     await expect(server(BRIDGE_MEDIA_DRAW_VERB, {})).rejects.toBeInstanceOf(
       BridgeNativeVerbRefusedError
     )
+  })
+})
+
+describe('legacy desktop bundle compat drawing bridge', () => {
+  const zhTranslate = ((key: string, fallback?: string) => {
+    const map: Record<string, string> = {
+      'chat.composer.addToMessage': '添加到消息',
+      'session.nativeChatAttachActions.photos': '照片',
+      'session.nativeChatAttachActions.files': '文件',
+      'session.nativeChatAttachActions.createDrawing': '创建手绘'
+    }
+    return map[key] ?? fallback ?? key
+  }) as Translate
+
+  it('activates compat drawing config only when iPad PencilKit is supported and the loaded desktop bundle lacks native.media.draw', () => {
+    expect(
+      resolveCompatDrawingConfig({
+        drawingSupported: true,
+        routeGrants: ['native.media.pick', 'native.media.read', 'native.media.release'],
+        t: zhTranslate
+      })
+    ).toEqual({
+      sheetTitle: '添加到消息',
+      photosLabel: '照片',
+      filesLabel: '文件',
+      drawingLabel: '创建手绘'
+    })
+
+    // Dormant when the desktop bundle already grants native.media.draw natively.
+    expect(
+      resolveCompatDrawingConfig({
+        drawingSupported: true,
+        routeGrants: ['native.media.pick', BRIDGE_MEDIA_DRAW_VERB],
+        t: zhTranslate
+      })
+    ).toBeNull()
+
+    // Dormant on iPhone / Android / builds without PencilKit.
+    expect(
+      resolveCompatDrawingConfig({
+        drawingSupported: false,
+        routeGrants: ['native.media.pick'],
+        t: zhTranslate
+      })
+    ).toBeNull()
+
+    // Dormant on routes without media picking.
+    expect(
+      resolveCompatDrawingConfig({
+        drawingSupported: true,
+        routeGrants: ['navigate', 'storage'],
+        t: zhTranslate
+      })
+    ).toBeNull()
+  })
+
+  it('arms once with TTL and disarms cleanly on direct Photos taps', () => {
+    let clock = 10_000
+    const arm = createCompatDrawingArm({ now: () => clock, ttlMs: 2500 })
+
+    expect(arm.consume()).toBe(false)
+
+    arm.arm()
+    clock += 500
+    expect(arm.consume()).toBe(true)
+    // One-shot: second consume is false.
+    expect(arm.consume()).toBe(false)
+
+    arm.arm()
+    arm.disarm()
+    expect(arm.consume()).toBe(false)
+
+    arm.arm()
+    clock += 3000
+    expect(arm.consume()).toBe(false)
+  })
+
+  it('routes armed native.media.pick library calls to PencilKit and leaves normal library picks untouched', async () => {
+    let clock = 1_000
+    const arm = createCompatDrawingArm({ now: () => clock, ttlMs: 2500 })
+    const registry = new MediaHandleRegistry({ now: () => 1_000, discard: () => {} })
+    const launchLibrary = vi.fn(async () => ({
+      canceled: false,
+      assets: [{ uri: 'file:///photo.jpg', mimeType: 'image/jpeg' }]
+    }))
+    const launchDrawing = vi.fn<
+      () => Promise<{ uri: string; mimeType: string; width: number; height: number } | null>
+    >(async () => ({
+      uri: 'file:///tmp/orca-pencilkit-drawings/compat-1.png',
+      mimeType: 'image/png',
+      width: 500,
+      height: 400
+    }))
+
+    const server = createNativeMediaVerbServer({
+      registry,
+      launchLibrary,
+      launchFiles: async () => ({ canceled: true, assets: [] }),
+      launchDrawing,
+      consumeCompatDrawing: arm.consume,
+      defaultDrawingLabels: () => ({ title: '创建手绘', cancelLabel: '取消', doneLabel: '完成' }),
+      readClipboardImage: async () => null,
+      stageBase64: () => 'file:///clip.png',
+      openFile: () => fakeFile(1024),
+      ownsStagedUri: (uri) => uri.startsWith('file:'),
+      copyIntoCache: (uri) => uri,
+      discard: () => {},
+      reportsSkipped: () => true
+    })
+
+    // Armed: routes library pick to PencilKit canvas.
+    arm.arm()
+    const drawn = mediaPickResultSchema.parse(
+      await server('native.media.pick', { source: 'library', multiple: true })
+    )
+    expect(launchDrawing).toHaveBeenCalledTimes(1)
+    expect(launchLibrary).not.toHaveBeenCalled()
+    expect(drawn.items).toHaveLength(1)
+    expect(drawn.items[0]).toMatchObject({ mime: 'image/png', width: 500, height: 400 })
+
+    // Next pick is unarmed: goes to regular photo library.
+    const picked = mediaPickResultSchema.parse(
+      await server('native.media.pick', { source: 'library', multiple: true })
+    )
+    expect(launchLibrary).toHaveBeenCalledTimes(1)
+    expect(picked.items[0]).toMatchObject({ mime: 'image/jpeg' })
+
+    // Armed + cancelled drawing returns empty without opening Photos.
+    launchDrawing.mockResolvedValueOnce(null)
+    arm.arm()
+    clock += 100
+    const cancelled = mediaPickResultSchema.parse(
+      await server('native.media.pick', { source: 'library', multiple: true })
+    )
+    expect(cancelled.items).toEqual([])
+    expect(launchLibrary).toHaveBeenCalledTimes(1)
   })
 })

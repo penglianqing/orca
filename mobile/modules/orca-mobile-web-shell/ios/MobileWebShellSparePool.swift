@@ -67,6 +67,7 @@ final class MobileWebShellSpare: MobileWebShellDocumentSink {
 
   /// A parked page has no screen to have been tapped on.
   func documentExternalNavigation(_ url: String) {}
+  func documentCompatDrawingAction(_ action: String) {}
 
   /// The adopting view sees what a fresh document would have reported.
   func handOver(to sink: MobileWebShellDocumentSink) {

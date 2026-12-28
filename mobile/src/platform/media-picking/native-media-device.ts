@@ -3,6 +3,7 @@ import * as DocumentPicker from 'expo-document-picker'
 import { Directory, File as FsFile, Paths } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import { agentReadableLibraryImageOptions } from '../../files/attachments/mobile-image-source-picker'
+import { drawingCanvasLabels } from '../drawing/drawing-canvas-labels'
 import {
   isNativePencilKitDrawingSupported,
   openNativePencilKitCanvas
@@ -60,7 +61,8 @@ export function discardStagedMedia(uri: string): void {
 
 export function nativeMediaDeviceDeps(
   registry: MediaHandleRegistry,
-  reportsSkipped: () => boolean
+  reportsSkipped: () => boolean,
+  consumeCompatDrawing?: () => boolean
 ): NativeMediaDeps {
   return {
     registry,
@@ -89,7 +91,9 @@ export function nativeMediaDeviceDeps(
               width: result.width,
               height: result.height
             }
-          }
+          },
+          consumeCompatDrawing,
+          defaultDrawingLabels: () => drawingCanvasLabels()
         }
       : {}),
     readClipboardImage: () => Clipboard.getImageAsync({ format: 'png' }),

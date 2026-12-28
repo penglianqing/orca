@@ -121,13 +121,13 @@ enum OrcaPencilKitExporter {
   }
 }
 
-final class OrcaPencilKitEmptyDrawingException: Exception {
+final class OrcaPencilKitEmptyDrawingException: Exception, @unchecked Sendable {
   override var reason: String {
     "Cannot export an empty drawing"
   }
 }
 
-final class OrcaPencilKitExportFailedException: Exception {
+final class OrcaPencilKitExportFailedException: Exception, @unchecked Sendable {
   override var reason: String {
     "Failed to render drawing to PNG"
   }

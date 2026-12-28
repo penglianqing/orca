@@ -53,6 +53,8 @@ export type NativeMediaDeps = {
   readonly launchLibrary: (options: { multiple: boolean; limit: number }) => Promise<PickerResult>
   readonly launchFiles: (options: { multiple: boolean; limit: number }) => Promise<PickerResult>
   readonly launchDrawing?: (options: BridgeMediaDrawParams) => Promise<PickedAsset | null>
+  readonly consumeCompatDrawing?: () => boolean
+  readonly defaultDrawingLabels?: () => BridgeMediaDrawParams
   readonly readClipboardImage: () => Promise<{
     readonly data: string
     readonly size?: { readonly width: number; readonly height: number }
@@ -235,6 +237,19 @@ export function createNativeMediaVerbServer(
         )
       }
       return assets
+    }
+
+    // Legacy desktop bundles without native.media.draw route Create Drawing through a one-shot armed library pick.
+    if (source === 'library' && deps.consumeCompatDrawing?.() === true && deps.launchDrawing) {
+      const drawn = await deps.launchDrawing(deps.defaultDrawingLabels?.() ?? {})
+      if (drawn === null) {
+        return { staged: [], skipped: NO_SKIPPED }
+      }
+      if (!isCurrent()) {
+        discardOwnedAssets([drawn])
+        return { staged: [], skipped: NO_SKIPPED }
+      }
+      return stage([drawn], false)
     }
 
     // Expo’s OS library picker needs no permission preflight; an extra denial could block a pick the OS would allow.

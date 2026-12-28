@@ -215,6 +215,17 @@ private final class MobileWebShellBridgeReceiver: NSObject, WKScriptMessageHandl
   }
 }
 
+private final class MobileWebShellDrawingCompatReceiver: NSObject, WKScriptMessageHandler {
+  weak var document: MobileWebShellDocument?
+
+  func userContentController(
+    _ controller: WKUserContentController,
+    didReceive message: WKScriptMessage
+  ) {
+    document?.receiveCompatDrawingMessage(message)
+  }
+}
+
 /// The RN host sees this, never the page: it is the difference between a request that failed and
 /// one that never settles.
 internal final class MobileWebShellBridgeDeliveryFailedException: GenericException<String>,
@@ -243,6 +254,7 @@ protocol MobileWebShellDocumentSink: AnyObject {
   func documentLoadState(_ payload: [String: Any])
   func documentBridgeMessage(_ json: String)
   func documentExternalNavigation(_ url: String)
+  func documentCompatDrawingAction(_ action: String)
 }
 
 /// One WKWebView and every fence on it, apart from React. The view hosts it and lays it out.
@@ -254,8 +266,10 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
 
   private let schemeHandler = MobileWebShellSchemeHandler()
   private let bridgeReceiver = MobileWebShellBridgeReceiver()
+  private let drawingCompatReceiver = MobileWebShellDrawingCompatReceiver()
   private let bridgeGate = MobileWebShellBridgeGate()
   private var bridgeInstalled = false
+  private var compatDrawingConfig: [String: String]?
   private var bridgeTarget = MobileWebShellBridgeTarget<WKFrameInfo>()
   private var applied: MobileWebShellAppliedProps?
   private var appliedSessionId: String? { applied?.sessionId }
@@ -279,9 +293,15 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     // Disabling text interaction suppresses text after keydown; page user-select handles long-press selection.
     configuration.setURLSchemeHandler(schemeHandler, forURLScheme: MobileWebShellOrigin.scheme)
     configuration.userContentController.addUserScript(Self.makeBlockerScript())
+    configuration.userContentController.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     bridgeReceiver.document = self
+    drawingCompatReceiver.document = self
+    configuration.userContentController.add(
+      drawingCompatReceiver,
+      name: MobileWebShellDrawingCompat.handlerName
+    )
     webView.navigationDelegate = self
     webView.uiDelegate = self
     webView.allowsBackForwardNavigationGestures = false
@@ -421,8 +441,36 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
       controller.removeScriptMessageHandler(forName: MobileWebShellBridge.handlerName)
       controller.removeAllUserScripts()
       controller.addUserScript(Self.makeBlockerScript())
+      controller.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
     }
     bridgeInstalled = bridgeEnabled
+  }
+
+  func setCompatDrawingConfig(_ config: [String: String]?) {
+    compatDrawingConfig = config
+    applyCompatDrawingConfig()
+  }
+
+  private func applyCompatDrawingConfig() {
+    guard !destroyed else { return }
+    let argument: Any = compatDrawingConfig ?? NSNull()
+    webView.callAsyncJavaScript(
+      MobileWebShellDrawingCompat.configureCallScript(),
+      arguments: ["cfg": argument],
+      in: nil,
+      in: .page
+    ) { _ in }
+  }
+
+  fileprivate func receiveCompatDrawingMessage(_ message: WKScriptMessage) {
+    guard
+      compatDrawingConfig != nil,
+      message.webView === webView,
+      message.frameInfo.isMainFrame,
+      let action = message.body as? String,
+      action == "arm" || action == "disarm"
+    else { return }
+    sink?.documentCompatDrawingAction(action)
   }
 
   /// Use the loaded session, not latest props; the replaced same-origin document survives until commit.
@@ -662,6 +710,7 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
   /// history.replaceState changes the path before finish; finished() uses commit state instead of URL equality.
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     MobileWebShellWarmUp.release()
+    applyCompatDrawingConfig()
     emit(loadState.finished())
   }
 

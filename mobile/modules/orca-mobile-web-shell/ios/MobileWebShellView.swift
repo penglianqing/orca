@@ -8,6 +8,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   let onExternalNavigation = EventDispatcher()
   let onBackEdgeSwipe = EventDispatcher()
   let onInteractiveKeyboardDragChange = EventDispatcher()
+  let onCompatDrawingAction = EventDispatcher()
 
   private let backEdgeSwipe = MobileWebShellBackEdgeSwipe()
   private let interactiveKeyboardDismiss = MobileWebShellInteractiveKeyboardDismiss()
@@ -18,6 +19,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   private var sessionId = ""
   private var bridgeEnabled = false
   private var appPage = false
+  private var compatDrawingConfig: [String: String]?
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -74,6 +76,10 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
     interactiveKeyboardDismiss.setDismissZone(value)
   }
 
+  func setCompatDrawingConfig(_ value: [String: String]?) {
+    compatDrawingConfig = value
+    document?.setCompatDrawingConfig(value)
+  }
   func setGenerationDirectory(_ value: String) {
     generationDirectory = value
   }
@@ -99,6 +105,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
       sessionId: sessionId,
       bridgeEnabled: bridgeEnabled
     )
+    document.setCompatDrawingConfig(compatDrawingConfig)
   }
 
   func postBridgeMessage(_ json: String, promise: Promise) throws {
@@ -116,5 +123,9 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
 
   func documentExternalNavigation(_ url: String) {
     onExternalNavigation(["url": url])
+  }
+
+  func documentCompatDrawingAction(_ action: String) {
+    onCompatDrawingAction(["action": action])
   }
 }

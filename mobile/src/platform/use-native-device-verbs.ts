@@ -37,17 +37,24 @@ export function useNativeDeviceVerbs(
   sessionId: string | null,
   // The page's own computer: its shared agents and direct pairings are the ones the page reads.
   hostId: string,
-  reportsSkippedMedia: boolean
+  reportsSkippedMedia: boolean,
+  consumeCompatDrawing?: () => boolean
 ): (verb: NativeDeviceVerb, params: unknown) => Promise<unknown> {
   const reportsSkippedMediaRef = useRef(reportsSkippedMedia)
+  const consumeCompatDrawingRef = useRef(consumeCompatDrawing)
   useLayoutEffect(() => {
     reportsSkippedMediaRef.current = reportsSkippedMedia
-  }, [reportsSkippedMedia])
+    consumeCompatDrawingRef.current = consumeCompatDrawing
+  }, [reportsSkippedMedia, consumeCompatDrawing])
   const registry = useMediaHandleRegistry({ sessionId, discard: discardStagedMedia })
   const serveMedia = useMemo(
     () =>
       createNativeMediaVerbServer(
-        nativeMediaDeviceDeps(registry, () => reportsSkippedMediaRef.current)
+        nativeMediaDeviceDeps(
+          registry,
+          () => reportsSkippedMediaRef.current,
+          () => consumeCompatDrawingRef.current?.() === true
+        )
       ),
     [registry]
   )
