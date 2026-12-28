@@ -38,14 +38,21 @@ export function useNativeDeviceVerbs(
   // The page's own computer: its shared agents and direct pairings are the ones the page reads.
   hostId: string,
   reportsSkippedMedia: boolean,
-  consumeCompatDrawing?: () => boolean
+  consumeCompatDrawing?: () => boolean,
+  onFilePicked?: (file: {
+    readonly name: string
+    readonly mime: string
+    readonly uri: string
+  }) => void | Promise<void>
 ): (verb: NativeDeviceVerb, params: unknown) => Promise<unknown> {
   const reportsSkippedMediaRef = useRef(reportsSkippedMedia)
   const consumeCompatDrawingRef = useRef(consumeCompatDrawing)
+  const onFilePickedRef = useRef(onFilePicked)
   useLayoutEffect(() => {
     reportsSkippedMediaRef.current = reportsSkippedMedia
     consumeCompatDrawingRef.current = consumeCompatDrawing
-  }, [reportsSkippedMedia, consumeCompatDrawing])
+    onFilePickedRef.current = onFilePicked
+  }, [reportsSkippedMedia, consumeCompatDrawing, onFilePicked])
   const registry = useMediaHandleRegistry({ sessionId, discard: discardStagedMedia })
   const serveMedia = useMemo(
     () =>
@@ -53,7 +60,8 @@ export function useNativeDeviceVerbs(
         nativeMediaDeviceDeps(
           registry,
           () => reportsSkippedMediaRef.current,
-          () => consumeCompatDrawingRef.current?.() === true
+          () => consumeCompatDrawingRef.current?.() === true,
+          (file) => onFilePickedRef.current?.(file)
         )
       ),
     [registry]

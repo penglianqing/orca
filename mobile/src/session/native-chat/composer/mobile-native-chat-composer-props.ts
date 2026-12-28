@@ -48,6 +48,7 @@ export type MobileNativeChatComposerProps = MobileNativeChatMicProps & {
   contextUsage?: NativeChatContextUsageSummary | null
   onAttachImage?: () => void
   onCreateDrawing?: () => void
+  onAnnotateAttachment?: (id: string, uri: string) => void
   /** Images pasted into the field attach like a Photos pick. */
   onPasteImages?: (paste: MobilePastedImages) => void
   attachments?: PendingNativeChatImage[]

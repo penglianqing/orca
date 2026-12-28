@@ -87,6 +87,7 @@ export type MobileNativeChatViewProps = MobileNativeChatSendProps &
     onComposerTextChange: (text: string) => void
     onAttachImage?: () => void
     onCreateDrawing?: () => void
+    onAnnotateAttachment?: (id: string, uri: string) => void
     onPasteImages?: (paste: MobilePastedImages) => void
     attachments?: PendingNativeChatImage[]
     onRemoveAttachment?: (id: string) => void

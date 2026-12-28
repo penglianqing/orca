@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { MOBILE_WEB_PAGE_ROUTES } from '../../../../config/scripts/build/mobile-web-app/mobile-web-page-routes.mjs'
 import {
+  BRIDGE_MEDIA_ANNOTATE_VERB,
   BRIDGE_MEDIA_DRAW_VERB,
   mediaPickResultSchema,
   mediaReleaseResultSchema
@@ -9,9 +10,22 @@ import { BridgeNativeVerbRefusedError } from '../../mobile-web-shell/host-bridge
 import { MediaHandleRegistry } from '../../mobile-web-shell/native-capabilities/media-handle-registry'
 import { routeViewOf } from '../../mobile-web-shell/routing/page-route-policy'
 import type { Translate } from '../../i18n/mobile-i18n'
+import {
+  annotationAspectFitRect,
+  annotationCanonicalSize,
+  annotationExportSize,
+  isSignificantAnnotationArrow,
+  localToNormalizedAnnotationPoint,
+  normalizedToLocalAnnotationPoint,
+  reprojectCanonicalPoint
+} from './annotation-geometry'
 import { createCompatDrawingArm } from './compat-drawing-arm'
 import { resolveCompatDrawingConfig } from './compat-drawing-config'
-import { isPencilKitDrawingAvailable } from './pencilkit-availability'
+import { createCompatPickedFileCache } from './compat-picked-file-cache'
+import {
+  isPencilKitAnnotationAvailable,
+  isPencilKitDrawingAvailable
+} from './pencilkit-availability'
 
 vi.mock('expo-file-system', () => ({ FileMode: { ReadOnly: 'r' } }))
 vi.mock('react-native', () => ({ Platform: { OS: 'ios', isPad: false } }))
@@ -65,22 +79,29 @@ describe('isPencilKitDrawingAvailable', () => {
 })
 
 describe('withSupportedDrawing', () => {
-  it('keeps native.media.draw on iPad with PencilKit and strips it everywhere else', () => {
+  it('keeps native.media.draw and native.media.annotate on iPad with PencilKit and strips them everywhere else', () => {
     const raw = routeViewOf(MOBILE_WEB_PAGE_ROUTES, '/h/h1/session/w1')
     expect(raw.routeGrants).toContain(BRIDGE_MEDIA_DRAW_VERB)
+    expect(raw.routeGrants).toContain(BRIDGE_MEDIA_ANNOTATE_VERB)
 
-    const enabled = withSupportedDrawing(raw, true)
+    const enabled = withSupportedDrawing(raw, true, true)
     expect(enabled.routeGrants).toContain(BRIDGE_MEDIA_DRAW_VERB)
+    expect(enabled.routeGrants).toContain(BRIDGE_MEDIA_ANNOTATE_VERB)
     expect(
       enabled.pageRouteGrants.find((route) => route.pathname === '/h/[hostId]/session/[worktreeId]')
         ?.grants
-    ).toContain(BRIDGE_MEDIA_DRAW_VERB)
+    ).toContain(BRIDGE_MEDIA_ANNOTATE_VERB)
 
-    const disabled = withSupportedDrawing(raw, false)
+    const disabled = withSupportedDrawing(raw, false, false)
     expect(disabled.routeGrants).not.toContain(BRIDGE_MEDIA_DRAW_VERB)
+    expect(disabled.routeGrants).not.toContain(BRIDGE_MEDIA_ANNOTATE_VERB)
     expect(disabled.routeGrants).toContain('native.media.pick')
     expect(
-      disabled.pageRouteGrants.every((route) => !route.grants.includes(BRIDGE_MEDIA_DRAW_VERB))
+      disabled.pageRouteGrants.every(
+        (route) =>
+          !route.grants.includes(BRIDGE_MEDIA_DRAW_VERB) &&
+          !route.grants.includes(BRIDGE_MEDIA_ANNOTATE_VERB)
+      )
     ).toBe(true)
   })
 })
@@ -182,35 +203,63 @@ describe('native.media.draw bridge verb', () => {
 })
 
 describe('legacy desktop bundle compat drawing bridge', () => {
-  const zhTranslate = ((key: string, fallback?: string) => {
+  const zhTranslate = ((key: string, fallback?: string, params?: Record<string, unknown>) => {
     const map: Record<string, string> = {
       'chat.composer.addToMessage': '添加到消息',
       'session.nativeChatAttachActions.photos': '照片',
       'session.nativeChatAttachActions.files': '文件',
-      'session.nativeChatAttachActions.createDrawing': '创建手绘'
+      'session.nativeChatAttachActions.createDrawing': '创建手绘',
+      'chat.composerAttachments.annotateImage': '标注',
+      'chat.composerAttachments.removeImage': '移除图片',
+      'chat.composerAttachments.removeFile': `移除 ${String(params?.name ?? '')}`,
+      'chat.composerAttachments.uploadingImage': '正在上传图片',
+      'chat.composerAttachments.uploadingFile': `正在上传 ${String(params?.name ?? '')}`
     }
     return map[key] ?? fallback ?? key
   }) as Translate
 
-  it('activates compat drawing config only when iPad PencilKit is supported and the loaded desktop bundle lacks native.media.draw', () => {
+  it('activates compat drawing config only when iPad PencilKit is supported and the loaded desktop bundle lacks draw or annotate', () => {
     expect(
       resolveCompatDrawingConfig({
         drawingSupported: true,
+        annotateSupported: true,
         routeGrants: ['native.media.pick', 'native.media.read', 'native.media.release'],
         t: zhTranslate
       })
     ).toEqual({
+      enableCreateDrawing: '1',
+      enableAnnotate: '1',
       sheetTitle: '添加到消息',
       photosLabel: '照片',
       filesLabel: '文件',
-      drawingLabel: '创建手绘'
+      drawingLabel: '创建手绘',
+      annotateLabel: '标注',
+      removeImageLabel: '移除图片',
+      removeFilePrefix: '移除 ',
+      removeFileSuffix: '',
+      uploadingImageLabel: '正在上传图片',
+      uploadingFilePrefix: '正在上传 '
     })
 
-    // Dormant when the desktop bundle already grants native.media.draw natively.
+    // Only annotate compat stays active if host already grants draw natively.
     expect(
       resolveCompatDrawingConfig({
         drawingSupported: true,
+        annotateSupported: true,
         routeGrants: ['native.media.pick', BRIDGE_MEDIA_DRAW_VERB],
+        t: zhTranslate
+      })
+    ).toMatchObject({
+      enableCreateDrawing: '0',
+      enableAnnotate: '1'
+    })
+
+    // Dormant when the desktop bundle already grants both draw and annotate natively.
+    expect(
+      resolveCompatDrawingConfig({
+        drawingSupported: true,
+        annotateSupported: true,
+        routeGrants: ['native.media.pick', BRIDGE_MEDIA_DRAW_VERB, BRIDGE_MEDIA_ANNOTATE_VERB],
         t: zhTranslate
       })
     ).toBeNull()
@@ -219,6 +268,7 @@ describe('legacy desktop bundle compat drawing bridge', () => {
     expect(
       resolveCompatDrawingConfig({
         drawingSupported: false,
+        annotateSupported: false,
         routeGrants: ['native.media.pick'],
         t: zhTranslate
       })
@@ -228,6 +278,7 @@ describe('legacy desktop bundle compat drawing bridge', () => {
     expect(
       resolveCompatDrawingConfig({
         drawingSupported: true,
+        annotateSupported: true,
         routeGrants: ['navigate', 'storage'],
         t: zhTranslate
       })
@@ -314,5 +365,187 @@ describe('legacy desktop bundle compat drawing bridge', () => {
     )
     expect(cancelled.items).toEqual([])
     expect(launchLibrary).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('native.media.annotate bridge verb and availability', () => {
+  it('detects annotation availability only on iPad with annotateImage exported', () => {
+    expect(
+      isPencilKitAnnotationAvailable(
+        { OS: 'ios', isPad: true },
+        { isSupported: () => true, annotateImage: async () => ({ cancelled: true }) }
+      )
+    ).toBe(true)
+    expect(
+      isPencilKitAnnotationAvailable({ OS: 'ios', isPad: true }, { isSupported: () => true })
+    ).toBe(false)
+    expect(
+      isPencilKitAnnotationAvailable(
+        { OS: 'ios', isPad: false },
+        { isSupported: () => true, annotateImage: async () => ({ cancelled: true }) }
+      )
+    ).toBe(false)
+  })
+
+  it('stages source image chunks, invokes annotateImage, mints result handle, and cleans up staged source', async () => {
+    const discarded: string[] = []
+    const registry = new MediaHandleRegistry({
+      now: () => 1_000,
+      discard: (uri) => discarded.push(uri)
+    })
+    const launchAnnotate = vi.fn(async () => ({
+      uri: 'file:///tmp/orca-pencilkit-drawings/orca-annotated-1.png',
+      mimeType: 'image/png',
+      width: 1200,
+      height: 900
+    }))
+    const server = createNativeMediaVerbServer({
+      registry,
+      launchLibrary: async () => ({ canceled: true, assets: [] }),
+      launchFiles: async () => ({ canceled: true, assets: [] }),
+      launchAnnotate,
+      readClipboardImage: async () => null,
+      stageBase64: () => 'file:///tmp/staged-annotate-src.png',
+      openFile: () => fakeFile(4096),
+      ownsStagedUri: (uri) => uri.startsWith('file:'),
+      copyIntoCache: (uri) => uri,
+      discard: (uri) => discarded.push(uri),
+      reportsSkipped: () => true
+    })
+
+    const chunk1 = Buffer.from('hello ').toString('base64')
+    const chunk2 = Buffer.from('world!').toString('base64')
+    await server(BRIDGE_MEDIA_ANNOTATE_VERB, { action: 'stage', offset: 0, base64: chunk1 })
+    await server(BRIDGE_MEDIA_ANNOTATE_VERB, { action: 'stage', offset: 6, base64: chunk2 })
+
+    const result = mediaPickResultSchema.parse(
+      await server(BRIDGE_MEDIA_ANNOTATE_VERB, {
+        action: 'run',
+        byteLength: 12,
+        mime: 'image/png',
+        title: '标注',
+        penLabel: '画笔',
+        arrowLabel: '箭头',
+        textLabel: '文字'
+      })
+    )
+
+    expect(launchAnnotate).toHaveBeenCalledWith({
+      sourceUri: 'file:///tmp/staged-annotate-src.png',
+      title: '标注',
+      penLabel: '画笔',
+      arrowLabel: '箭头',
+      textLabel: '文字'
+    })
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({
+      mime: 'image/png',
+      byteLength: 4096,
+      width: 1200,
+      height: 900
+    })
+    // Staged input source is cleaned up immediately after annotate finishes.
+    expect(discarded).toEqual(['file:///tmp/staged-annotate-src.png'])
+  })
+
+  it('tracks picked image files per session with HEIC-to-JPG alias and clears temp copies on session end', async () => {
+    const discarded: string[] = []
+    let copySeq = 0
+    const cache = createCompatPickedFileCache({
+      copyToCache: (src) => `${src}.copy-${++copySeq}`,
+      discard: (uri) => discarded.push(uri)
+    })
+
+    await cache.remember('screenshot.png', 'image/png', 'file:///cache/s1.png')
+    await cache.remember('IMG_001.HEIC', 'image/heic', 'file:///cache/s2.heic')
+    await cache.remember('notes.pdf', 'application/pdf', 'file:///cache/notes.pdf')
+
+    expect(cache.resolve('screenshot.png')).toBe('file:///cache/s1.png.copy-1')
+    expect(cache.resolve('IMG_001.heic')).toBe('file:///cache/s2.heic.copy-2')
+    expect(cache.resolve('IMG_001.jpg')).toBe('file:///cache/s2.heic.copy-2')
+    expect(cache.resolve('notes.pdf')).toBeNull()
+
+    cache.clear()
+    expect(cache.resolve('screenshot.png')).toBeNull()
+    expect(discarded).toEqual(['file:///cache/s1.png.copy-1', 'file:///cache/s2.heic.copy-2'])
+  })
+})
+
+describe('annotation coordinate mapping across rotation and Split View resize', () => {
+  it('maintains zero coordinate drift for arrows, text anchors, and canonical PencilKit strokes across repeated rotations', () => {
+    const imageSize = { width: 1600, height: 1000 }
+    const canonical = annotationCanonicalSize(imageSize)
+    expect(canonical).toEqual({ width: 1000, height: 625 })
+
+    const portraitRect = annotationAspectFitRect(imageSize, {
+      x: 16,
+      y: 16,
+      width: 736,
+      height: 980
+    })
+    const landscapeRect = annotationAspectFitRect(imageSize, {
+      x: 16,
+      y: 16,
+      width: 1162,
+      height: 680
+    })
+    const splitViewRect = annotationAspectFitRect(imageSize, {
+      x: 16,
+      y: 16,
+      width: 340,
+      height: 760
+    })
+
+    // Anchor a UI button located at (35%, 62%) of the screenshot.
+    const originalAnchor = { x: 0.35, y: 0.62 }
+    const ptInPortrait = normalizedToLocalAnnotationPoint(originalAnchor, portraitRect)
+    const backToNormalized = localToNormalizedAnnotationPoint(ptInPortrait, portraitRect)
+    expect(Math.abs(backToNormalized.x - originalAnchor.x)).toBeLessThan(1e-12)
+    expect(Math.abs(backToNormalized.y - originalAnchor.y)).toBeLessThan(1e-12)
+
+    // Reproject canonical PencilKit stroke point across Portrait -> Landscape -> Split View -> Portrait.
+    const ptInLandscape = reprojectCanonicalPoint(
+      ptInPortrait,
+      portraitRect,
+      canonical,
+      landscapeRect
+    )
+    const expectedLandscape = normalizedToLocalAnnotationPoint(originalAnchor, landscapeRect)
+    expect(Math.abs(ptInLandscape.x - expectedLandscape.x)).toBeLessThan(1e-10)
+    expect(Math.abs(ptInLandscape.y - expectedLandscape.y)).toBeLessThan(1e-10)
+
+    const ptInSplit = reprojectCanonicalPoint(ptInLandscape, landscapeRect, canonical, splitViewRect)
+    const expectedSplit = normalizedToLocalAnnotationPoint(originalAnchor, splitViewRect)
+    expect(Math.abs(ptInSplit.x - expectedSplit.x)).toBeLessThan(1e-10)
+    expect(Math.abs(ptInSplit.y - expectedSplit.y)).toBeLessThan(1e-10)
+
+    const ptBackInPortrait = reprojectCanonicalPoint(
+      ptInSplit,
+      splitViewRect,
+      canonical,
+      portraitRect
+    )
+    expect(Math.abs(ptBackInPortrait.x - ptInPortrait.x)).toBeLessThan(1e-10)
+    expect(Math.abs(ptBackInPortrait.y - ptInPortrait.y)).toBeLessThan(1e-10)
+  })
+
+  it('filters micro-tap arrows and sizes exports <= 2048px without upscaling small images', () => {
+    const viewSize = { width: 800, height: 600 }
+    expect(
+      isSignificantAnnotationArrow({ x: 0.5, y: 0.5 }, { x: 0.505, y: 0.505 }, viewSize)
+    ).toBe(false)
+    expect(
+      isSignificantAnnotationArrow({ x: 0.2, y: 0.3 }, { x: 0.4, y: 0.5 }, viewSize)
+    ).toBe(true)
+
+    expect(annotationExportSize({ width: 800, height: 600 })).toEqual({ width: 800, height: 600 })
+    expect(annotationExportSize({ width: 4000, height: 3000 })).toEqual({
+      width: 2048,
+      height: 1536
+    })
+    expect(annotationExportSize({ width: 1500, height: 3000 })).toEqual({
+      width: 1024,
+      height: 2048
+    })
   })
 })

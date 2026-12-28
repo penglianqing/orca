@@ -16,9 +16,24 @@ export type OrcaPencilKitDrawingResult = {
   readonly mimeType: 'image/png'
 }
 
+export type OrcaPencilKitAnnotateOptions = OrcaPencilKitCanvasOptions & {
+  readonly sourceUri?: string
+  readonly sourceBase64?: string
+  readonly penLabel?: string
+  readonly arrowLabel?: string
+  readonly textLabel?: string
+  readonly textPlaceholder?: string
+  readonly textConfirmLabel?: string
+}
+
+export type OrcaPencilKitAnnotateResult =
+  | { readonly cancelled: true }
+  | (OrcaPencilKitDrawingResult & { readonly cancelled?: false })
+
 declare class OrcaPencilKitModule extends NativeModule {
   isSupported(): boolean
   openCanvas(options?: OrcaPencilKitCanvasOptions): Promise<OrcaPencilKitDrawingResult | null>
+  annotateImage(options: OrcaPencilKitAnnotateOptions): Promise<OrcaPencilKitAnnotateResult>
 }
 
 /**

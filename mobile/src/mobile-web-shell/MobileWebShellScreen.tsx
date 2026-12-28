@@ -32,11 +32,13 @@ import { useNativeDeviceVerbs } from '../platform/use-native-device-verbs'
 import { useNativeHostFileVerbs } from '../platform/host-file-handoff/use-native-host-file-verbs'
 import { useSupportedVideoSave } from '../platform/file-sharing/native-file-share'
 import {
+  isNativePencilKitAnnotationSupported,
   isNativePencilKitDrawingSupported,
   useSupportedDrawing
 } from '../platform/drawing/native-pencilkit'
 import { createCompatDrawingArm } from '../platform/drawing/compat-drawing-arm'
 import { resolveCompatDrawingConfig } from '../platform/drawing/compat-drawing-config'
+import { useCompatAnnotateHandler } from '../platform/drawing/use-compat-annotate-handler'
 import { useNativeImageActions } from '../platform/image-actions/native-image-actions'
 import { processDeviceStore } from '../device-store/device-store'
 import { serveDeviceStoreVerb } from './native-capabilities/device-store-verb-server'
@@ -195,12 +197,24 @@ export function MobileWebShellScreen({
   useEffect(() => {
     compatDrawingArm.disarm()
   }, [compatDrawingArm, readySessionId])
+  // Keep a lazy callback ref so useNativeDeviceVerbs can record picked image files before bridge mounts.
+  const rememberPickedFileBox = useMemo(
+    () => ({
+      current: (_file: {
+        readonly name: string
+        readonly mime: string
+        readonly uri: string
+      }): void | Promise<void> => undefined
+    }),
+    []
+  )
   // Create the media registry before the bridge; staged files belong to this page session.
   const serveDeviceVerb = useNativeDeviceVerbs(
     readySessionId,
     hostId,
     routeGrants.includes('native.media.skipped'),
-    compatDrawingArm.consume
+    compatDrawingArm.consume,
+    (file) => rememberPickedFileBox.current(file)
   )
   const serveHostFile = useNativeHostFileVerbs(hostId, readySessionId)
   const serveImageAction = useNativeImageActions(readySessionId)
@@ -311,6 +325,7 @@ export function MobileWebShellScreen({
     () =>
       resolveCompatDrawingConfig({
         drawingSupported: isNativePencilKitDrawingSupported(),
+        annotateSupported: isNativePencilKitAnnotationSupported(),
         routeGrants: effectiveGrants.routeGrants,
         t
       }),
@@ -431,6 +446,16 @@ export function MobileWebShellScreen({
     }
   }, [hostId, unreadable])
 
+  const compatAnnotate = useCompatAnnotateHandler({
+    readySessionId,
+    routePathname: route.pathname,
+    t,
+    bindBridgeViewRef: bridge.viewRef
+  })
+  useLayoutEffect(() => {
+    rememberPickedFileBox.current = compatAnnotate.rememberPickedFile
+  }, [rememberPickedFileBox, compatAnnotate.rememberPickedFile])
+
   const openingLabel = shellOpeningLabel(route, t)
   if (overlay && state.kind !== 'ready') {
     return null
@@ -472,7 +497,7 @@ export function MobileWebShellScreen({
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
       <OrcaMobileWebShellView
         key={state.sessionId}
-        ref={bridge.viewRef}
+        ref={compatAnnotate.setShellViewRef}
         // Overlays cannot cover the screen beneath; hide their opaque WebView until first paint.
         style={[styles.shellView, overlay && pageFrame !== 'painted' && styles.unpaintedOverlay]}
         onLayout={pageFold.onShellLayout}
@@ -490,6 +515,9 @@ export function MobileWebShellScreen({
           } else {
             compatDrawingArm.disarm()
           }
+        }}
+        onCompatAnnotateRequest={(event) => {
+          void compatAnnotate.handleCompatAnnotateRequest(event.nativeEvent)
         }}
         onExternalNavigation={(event) => {
           // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.

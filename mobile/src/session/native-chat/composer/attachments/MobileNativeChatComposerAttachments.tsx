@@ -64,6 +64,7 @@ function ComposerImageThumb({
   numbered,
   imageSource,
   onOpen,
+  onAnnotate,
   onRemove
 }: {
   image: PendingNativeChatImage
@@ -71,6 +72,7 @@ function ComposerImageThumb({
   numbered: boolean
   imageSource: MobileNativeChatImageSource | undefined
   onOpen: (uri: string, label: string, thumbnail: () => unknown) => void
+  onAnnotate?: (id: string, uri: string) => void
   onRemove?: (id: string) => void
 }): React.JSX.Element {
   const colors = useMobileColors()
@@ -83,6 +85,7 @@ function ComposerImageThumb({
   const fit = containedUri === uri ? 'contain' : 'cover'
   const onSize = (width: number, height: number) =>
     setContainedUri(shouldContainCoverThumbnail(width, height) ? uri : null)
+  const annotateLabel = t('chat.composerAttachments.annotateImage', 'Annotate')
 
   return (
     <ReadFirst alike style={styles.thumb}>
@@ -138,6 +141,18 @@ function ComposerImageThumb({
           <Text style={styles.numberText}>{index + 1}</Text>
         </View>
       ) : null}
+      {onAnnotate && uri && image.path ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={annotateLabel}
+          style={({ pressed }) => [styles.annotateBadge, pressed && pressedStyle]}
+          onPress={() => onAnnotate(image.id, uri)}
+        >
+          <Text style={styles.annotateBadgeText} numberOfLines={1}>
+            {annotateLabel}
+          </Text>
+        </Pressable>
+      ) : null}
       {onRemove ? (
         <RemoveBadge
           label={t('chat.composerAttachments.removeImage', 'Remove image')}
@@ -152,6 +167,7 @@ export function MobileNativeChatComposerAttachments({
   images,
   files,
   imageSource,
+  onAnnotateImage,
   onRemoveImage,
   onRemoveFile,
   numbered = false
@@ -161,6 +177,7 @@ export function MobileNativeChatComposerAttachments({
   files: readonly PendingNativeChatFile[]
   /** Overrides row-overlay context for composers mounted outside MobileNativeChatRowOverlaysHost. */
   imageSource?: MobileNativeChatImageSource
+  onAnnotateImage?: (id: string, uri: string) => void
   onRemoveImage?: (id: string) => void
   onRemoveFile?: (id: string) => void
   /** Each image shows its number, the N of the [Image #N] the words name it by. */
@@ -216,6 +233,7 @@ export function MobileNativeChatComposerAttachments({
             numbered={numbered}
             imageSource={resolvedImageSource}
             onOpen={(...picture) => openPreview(image.id, ...picture)}
+            onAnnotate={onAnnotateImage}
             onRemove={onRemoveImage}
           />
         ))}
@@ -383,6 +401,26 @@ export const composerAttachmentStylesSheet = themedStyleSheet((colors) => ({
     color: colors.onAccent,
     ...type.badge,
     fontVariant: ['tabular-nums']
+  },
+  annotateBadge: {
+    position: 'absolute',
+    left: 2,
+    right: 2,
+    bottom: 2,
+    height: 19,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    backgroundColor: 'rgba(18, 18, 22, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)'
+  },
+  annotateBadgeText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '600',
+    lineHeight: 12
   },
   // Keep most of the badge inside its item for Android touch delivery; strip padding protects the overhang.
   remove: {

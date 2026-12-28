@@ -5,7 +5,9 @@ import * as ImagePicker from 'expo-image-picker'
 import { agentReadableLibraryImageOptions } from '../../files/attachments/mobile-image-source-picker'
 import { drawingCanvasLabels } from '../drawing/drawing-canvas-labels'
 import {
+  isNativePencilKitAnnotationSupported,
   isNativePencilKitDrawingSupported,
+  openNativePencilKitAnnotate,
   openNativePencilKitCanvas
 } from '../drawing/native-pencilkit'
 import type { MediaHandleRegistry } from '../../mobile-web-shell/native-capabilities/media-handle-registry'
@@ -62,7 +64,12 @@ export function discardStagedMedia(uri: string): void {
 export function nativeMediaDeviceDeps(
   registry: MediaHandleRegistry,
   reportsSkipped: () => boolean,
-  consumeCompatDrawing?: () => boolean
+  consumeCompatDrawing?: () => boolean,
+  onFilePicked?: (file: {
+    readonly name: string
+    readonly mime: string
+    readonly uri: string
+  }) => void | Promise<void>
 ): NativeMediaDeps {
   return {
     registry,
@@ -96,6 +103,23 @@ export function nativeMediaDeviceDeps(
           defaultDrawingLabels: () => drawingCanvasLabels()
         }
       : {}),
+    ...(isNativePencilKitAnnotationSupported()
+      ? {
+          launchAnnotate: async (options) => {
+            const result = await openNativePencilKitAnnotate(options)
+            if (result.cancelled) {
+              return null
+            }
+            return {
+              uri: result.uri,
+              mimeType: result.mimeType,
+              width: result.width,
+              height: result.height
+            }
+          }
+        }
+      : {}),
+    onFilePicked,
     readClipboardImage: () => Clipboard.getImageAsync({ format: 'png' }),
     stageBase64: async (base64) => {
       const file = stagedMediaFile('png')

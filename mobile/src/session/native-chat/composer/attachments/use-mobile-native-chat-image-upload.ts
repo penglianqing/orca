@@ -1,6 +1,8 @@
 import { countMobileNativeChatDraftImagesWithRecoverableSends } from '../delivery/mobile-native-chat-in-flight-sends'
 import {
   mobileNativeChatDraftDestination,
+  readMobileNativeChatDraftInputs,
+  replaceMobileNativeChatDraftImage,
   updateMobileNativeChatDraftInputs,
   type MobileNativeChatDraftDestination
 } from '../drafts/mobile-native-chat-draft-inputs'
@@ -21,6 +23,7 @@ import {
 } from '../../../../platform/media-picking/media-picker-contract'
 import {
   NATIVE_CHAT_IMAGE_UPLOAD_RECONNECT_WAIT_MS,
+  saveMobileChatImage,
   uploadMobileNativeChatImages,
   type PendingNativeChatImage
 } from './mobile-native-chat-image-attachment'
@@ -32,6 +35,7 @@ import { useClipboardReader } from '../../../../platform/clipboard/clipboard'
 import { AGENT_SESSION_MESSAGE_IMAGE_MAX_COUNT } from '../../../../../../src/shared/agent-session/agent-session-attachments'
 import { errorMessage } from '../../../../../../src/shared/errors/error-message'
 import {
+  fitMobileAgentImage,
   fitMobileAgentImages,
   MobileImageCountError
 } from '../../../../files/attachments/mobile-agent-image-fit'
@@ -58,8 +62,10 @@ export function useMobileNativeChatImageUpload(args: {
   onError?: () => void
 }): {
   attachImage: (source: MobileImageSource | MobilePastedImages) => Promise<void>
+  annotateImage: (id: string, sourceUri: string) => Promise<void>
   isAttaching: boolean
   canCreateDrawing: boolean
+  canAnnotateImage: boolean
 } {
   const {
     activeHandleRef,
@@ -79,9 +85,11 @@ export function useMobileNativeChatImageUpload(args: {
   const clipboard = useClipboardReader()
   const attachingCount = useRef(0)
   const connStateRef = useRef(connState)
+  const scopeKeyRef = useRef(scopeKey)
   useLayoutEffect(() => {
     connStateRef.current = connState
-  }, [connState])
+    scopeKeyRef.current = scopeKey
+  }, [connState, scopeKey])
 
   const attachImage = useCallback(
     async (source: MobileImageSource | MobilePastedImages): Promise<void> => {
@@ -269,5 +277,115 @@ export function useMobileNativeChatImageUpload(args: {
     ]
   )
 
-  return { attachImage, isAttaching, canCreateDrawing: picker.canCreateDrawing === true }
+  const annotateImage = useCallback(
+    async (id: string, sourceUri: string): Promise<void> => {
+      const scope = scopeKey
+      const launchAnnotate = picker.annotateImage
+      if (
+        !launchAnnotate ||
+        !client ||
+        !scope ||
+        connState !== 'connected' ||
+        (!activeHandleRef.current && !structuredNativeChat)
+      ) {
+        return
+      }
+      if (!readMobileNativeChatDraftInputs(scope).images.some((image) => image.id === id)) {
+        return
+      }
+      const destination = mobileNativeChatDraftDestination(scope)
+      const isStillCurrent = (): boolean => destination.active && scopeKeyRef.current === scope
+      let started = false
+      let uploadError: unknown = null
+      updateMobileNativeChatDraftInputs(destination, (inputs) => ({
+        ...inputs,
+        pending: (inputs.pending ?? 0) + 1
+      }))
+      try {
+        const annotated = await launchAnnotate(sourceUri)
+        if (!annotated || !isStillCurrent()) {
+          return
+        }
+        started = true
+        attachingCount.current += 1
+        setIsAttaching(true)
+        onUploadStart?.()
+        const connectionId = attachmentSessionId ? null : await getActiveWorktreeConnectionId()
+        if (!isStillCurrent()) {
+          return
+        }
+        const fitted = await fitMobileAgentImage(annotated)
+        if (!isStillCurrent()) {
+          return
+        }
+        const path = await saveMobileChatImage(client, fitted.base64, {
+          attachmentSessionId,
+          connectionId,
+          waitForReconnect: async () =>
+            (await waitForRpcClientReconnected(
+              client,
+              NATIVE_CHAT_IMAGE_UPLOAD_RECONNECT_WAIT_MS
+            )) && isStillCurrent()
+        })
+        if (!isStillCurrent()) {
+          return
+        }
+        const previewUri =
+          fitted.uri ?? `data:${fitted.mime ?? 'image/png'};base64,${fitted.base64}`
+        replaceMobileNativeChatDraftImage(destination, id, { path, previewUri })
+      } catch (error) {
+        uploadError = error
+      } finally {
+        if (started) {
+          attachingCount.current -= 1
+          if (attachingCount.current === 0) {
+            setIsAttaching(false)
+          }
+        }
+        updateMobileNativeChatDraftInputs(destination, (inputs) => ({
+          ...inputs,
+          pending: Math.max(0, (inputs.pending ?? 0) - 1)
+        }))
+      }
+      if (uploadError !== null && isStillCurrent()) {
+        onError?.()
+        if (connStateRef.current !== 'connected') {
+          showToast(
+            translate('chat.useImageUpload.disconnected', 'Attach failed (disconnected)'),
+            1500
+          )
+          return
+        }
+        if (errorMessage(uploadError) === CLIPBOARD_IMAGE_TOO_LARGE_ERROR) {
+          showToast(
+            translate('chat.useImageUpload.imageTooLarge', 'Image too large to attach'),
+            1500
+          )
+          return
+        }
+        showToast(translate('chat.useImageUpload.attachFailed', 'Attach failed'), 1500)
+      }
+    },
+    [
+      activeHandleRef,
+      attachmentSessionId,
+      client,
+      connState,
+      getActiveWorktreeConnectionId,
+      onError,
+      onUploadStart,
+      picker,
+      scopeKey,
+      showToast,
+      structuredNativeChat
+    ]
+  )
+
+  return {
+    attachImage,
+    annotateImage,
+    isAttaching,
+    canCreateDrawing: picker.canCreateDrawing === true,
+    canAnnotateImage: picker.canAnnotateImage === true
+  }
 }

@@ -495,6 +495,7 @@
     },
     "composerAttachments": {
       "attachedImage": "已添加的图片",
+      "annotateImage": "标注",
       "file": "文件",
       "fileMeta": "{{type}} · {{size}}",
       "removeFile": "移除 {{name}}",
@@ -4699,7 +4700,13 @@
     "drawingCanvas": {
       "clear": "清空",
       "redo": "重做",
-      "undo": "撤销"
+      "undo": "撤销",
+      "annotateTitle": "标注",
+      "pen": "画笔",
+      "arrow": "箭头",
+      "text": "文字",
+      "textPlaceholder": "输入标注文字…",
+      "addText": "添加"
     },
     "nativeChatAttachActions": {
       "commands": "命令",

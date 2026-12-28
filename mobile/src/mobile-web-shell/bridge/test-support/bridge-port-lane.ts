@@ -85,6 +85,7 @@ export function defaultVerbAnswer(verb: BridgeNativeVerb): unknown {
       return { value: 'pasteboard' }
     case 'native.media.pick':
     case 'native.media.draw':
+    case 'native.media.annotate':
       return { items: [] }
     case 'native.media.read':
       return { base64: '', eof: true }

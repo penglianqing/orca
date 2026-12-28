@@ -1,14 +1,17 @@
 import { FileMode } from 'expo-file-system'
 import {
+  BRIDGE_MEDIA_ANNOTATE_VERB,
   BRIDGE_MEDIA_DRAW_VERB,
   BRIDGE_MEDIA_NAME_MAX_CHARS,
   BRIDGE_MEDIA_READ_MAX_BYTES,
+  mediaAnnotateParamsSchema,
   mediaDrawParamsSchema,
   mediaNameParamsSchema,
   mediaPickParamsSchema,
   mediaReadParamsSchema,
   mediaReleaseParamsSchema,
   mediaSkippedParamsSchema,
+  type BridgeMediaAnnotateRunParams,
   type BridgeMediaDrawParams,
   type BridgeMediaSkipped,
   type BridgeMediaSource
@@ -22,6 +25,7 @@ import type {
 } from '../../mobile-web-shell/native-capabilities/media-handle-registry'
 import { CLIPBOARD_IMAGE_MAX_SOURCE_BYTES as MEDIA_STAGED_MAX_BYTES } from '../../../../src/shared/clipboard/clipboard-image'
 import { MobileImageBase64Accumulator } from '../../files/attachments/mobile-image-base64-accumulator'
+import { decodeCanonicalBase64Bytes } from '../../transport/encryption/base64-byte-codec'
 
 // Stage native media behind handles because raw/base64 image sizes exceed reply caps; inject device calls to test provider/cancel/size failures.
 
@@ -53,6 +57,16 @@ export type NativeMediaDeps = {
   readonly launchLibrary: (options: { multiple: boolean; limit: number }) => Promise<PickerResult>
   readonly launchFiles: (options: { multiple: boolean; limit: number }) => Promise<PickerResult>
   readonly launchDrawing?: (options: BridgeMediaDrawParams) => Promise<PickedAsset | null>
+  readonly launchAnnotate?: (
+    options: Omit<BridgeMediaAnnotateRunParams, 'byteLength' | 'mime'> & {
+      readonly sourceUri: string
+    }
+  ) => Promise<PickedAsset | null>
+  readonly onFilePicked?: (file: {
+    readonly name: string
+    readonly mime: string
+    readonly uri: string
+  }) => void | Promise<void>
   readonly consumeCompatDrawing?: () => boolean
   readonly defaultDrawingLabels?: () => BridgeMediaDrawParams
   readonly readClipboardImage: () => Promise<{
@@ -87,6 +101,11 @@ export function createNativeMediaVerbServer(
     generation: -1,
     skipped: NO_SKIPPED
   }
+  let stagedAnnotate: {
+    generation: number
+    chunks: string[]
+    byteLength: number
+  } | null = null
 
   // Read authoritative staged-file sizes: picker metadata can be absent or wrong.
   async function stage(assets: readonly PickedAsset[], multiple: boolean): Promise<StageOutcome> {
@@ -262,7 +281,15 @@ export function createNativeMediaVerbServer(
       discardOwnedAssets(assets)
       return { staged: [], skipped: NO_SKIPPED }
     }
-    return stage(withinRoom(assets), multiple)
+    const stagedOutcome = await stage(withinRoom(assets), multiple)
+    if (source === 'files' && deps.onFilePicked) {
+      for (const item of stagedOutcome.staged) {
+        if (item.name) {
+          await deps.onFilePicked({ name: item.name, mime: item.mime, uri: item.uri })
+        }
+      }
+    }
+    return stagedOutcome
   }
 
   // Decode chunks before joining; concatenating independently padded base64 corrupts the file.
@@ -339,6 +366,91 @@ export function createNativeMediaVerbServer(
         return { items: [] }
       }
       const { staged } = await stage([drawn], false)
+      if (!isCurrent()) {
+        for (const item of staged) {
+          discardQuietly(item.uri)
+        }
+        return { items: [] }
+      }
+      return { items: deps.registry.mint(staged) }
+    }
+    if (verb === BRIDGE_MEDIA_ANNOTATE_VERB) {
+      const request = mediaAnnotateParamsSchema.parse(params)
+      if (!deps.launchAnnotate) {
+        throw new BridgeNativeVerbRefusedError(
+          'native_verb_ungranted',
+          'image annotation is not available on this device'
+        )
+      }
+      const generation = deps.registry.generation
+      const isCurrent = (): boolean => deps.registry.generation === generation
+      if (request.action === 'stage') {
+        const bytes = decodeCanonicalBase64Bytes(request.base64)
+        if (!bytes) {
+          throw new BridgeNativeVerbRefusedError(
+            'native_verb_params',
+            'the annotation image chunk is not base64'
+          )
+        }
+        if (request.offset === 0) {
+          stagedAnnotate = { generation, chunks: [], byteLength: 0 }
+        }
+        if (
+          !stagedAnnotate ||
+          stagedAnnotate.generation !== generation ||
+          stagedAnnotate.byteLength !== request.offset
+        ) {
+          throw new BridgeNativeVerbRefusedError(
+            'native_media_range',
+            'the annotation image chunk does not continue the staged image'
+          )
+        }
+        if (request.offset + bytes.byteLength > MEDIA_STAGED_MAX_BYTES) {
+          stagedAnnotate = null
+          throw new BridgeNativeVerbRefusedError(
+            'native_media_too_large',
+            `staged annotation image exceeds ${MEDIA_STAGED_MAX_BYTES} bytes`
+          )
+        }
+        stagedAnnotate.chunks.push(request.base64)
+        stagedAnnotate.byteLength += bytes.byteLength
+        return { items: [] }
+      }
+      if (deps.registry.remainingCapacity() <= 0) {
+        stagedAnnotate = null
+        throw new BridgeNativeVerbRefusedError(
+          'native_media_handle_cap',
+          'this page is holding every staged item it may; release one before annotating again'
+        )
+      }
+      const currentStaged = stagedAnnotate
+      stagedAnnotate = null
+      if (
+        !currentStaged ||
+        currentStaged.generation !== generation ||
+        currentStaged.byteLength !== request.byteLength
+      ) {
+        throw new BridgeNativeVerbRefusedError(
+          'native_media_range',
+          'the staged annotation image is incomplete or was replaced'
+        )
+      }
+      const sourceUri = await deps.stageBase64(currentStaged.chunks.join(''))
+      let annotated: PickedAsset | null
+      try {
+        const { action: _action, byteLength: _byteLength, mime: _mime, ...labels } = request
+        annotated = await deps.launchAnnotate({ sourceUri, ...labels })
+      } finally {
+        discardQuietly(sourceUri)
+      }
+      if (annotated === null) {
+        return { items: [] }
+      }
+      if (!isCurrent()) {
+        discardOwnedAssets([annotated])
+        return { items: [] }
+      }
+      const { staged } = await stage([annotated], false)
       if (!isCurrent()) {
         for (const item of staged) {
           discardQuietly(item.uri)

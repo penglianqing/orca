@@ -9,7 +9,9 @@ import {
   audioStopResultSchema
 } from './bridge-audio-verbs'
 import {
+  BRIDGE_MEDIA_ANNOTATE_VERB,
   BRIDGE_MEDIA_DRAW_VERB,
+  mediaAnnotateParamsSchema,
   mediaDrawParamsSchema,
   mediaPickParamsSchema,
   mediaPickResultSchema,
@@ -58,6 +60,7 @@ export const BRIDGE_NATIVE_VERB_NAMES = [
   'native.clipboard.read',
   'native.media.pick',
   BRIDGE_MEDIA_DRAW_VERB,
+  BRIDGE_MEDIA_ANNOTATE_VERB,
   'native.media.read',
   'native.media.release',
   'native.media.name',
@@ -217,6 +220,10 @@ export const BRIDGE_NATIVE_VERBS: Readonly<Record<BridgeNativeVerb, BridgeNative
   },
   [BRIDGE_MEDIA_DRAW_VERB]: {
     params: mediaDrawParamsSchema,
+    result: mediaPickResultSchema
+  },
+  [BRIDGE_MEDIA_ANNOTATE_VERB]: {
+    params: mediaAnnotateParamsSchema,
     result: mediaPickResultSchema
   },
   'native.media.read': {

@@ -177,6 +177,13 @@ export function MobileQueuedMessageComposer({
               }
             : undefined
         }
+        onAnnotateAttachment={
+          editor.imagesCapable && canUpload && images.canAnnotateImage
+            ? (id, uri) => {
+                void images.annotateImage(id, uri)
+              }
+            : undefined
+        }
         onPasteImages={
           editor.imagesCapable && canUpload ? (paste) => void images.attachImage(paste) : undefined
         }

@@ -25,7 +25,13 @@ import {
   type PickedMobileFile,
   type PickedMobileImage
 } from './media-picker-contract'
-import { drawingCanvasLabels } from '../drawing/drawing-canvas-labels'
+import {
+  annotateCanvasLabels,
+  drawingCanvasLabels
+} from '../drawing/drawing-canvas-labels'
+import { MOBILE_CLIPBOARD_IMAGE_UPLOAD_CHUNK_BASE64_CHARS } from '../../files/attachments/mobile-clipboard-image-upload-chunk'
+import { base64DecodedByteLength } from '../../../../src/shared/agent-session/agent-session-attachments'
+import { encodeBase64Bytes } from '../../transport/encryption/base64-byte-codec'
 import { isPickedImageMime, mobilePickedFileFallbackName } from './mobile-picked-file-name'
 
 // Read staged handles in chunks because images exceed reply caps; release every handle, including unused extras, before the eight-item registry fills.
@@ -217,12 +223,63 @@ async function stagedFiles(verbs: NativeVerbs): Promise<readonly StagedMobileFil
   }
 }
 
+const DATA_IMAGE_URI_RE = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i
+
+async function readSourceUriAsBase64(
+  sourceUri: string
+): Promise<{ readonly base64: string; readonly mime: string } | null> {
+  const dataMatch = DATA_IMAGE_URI_RE.exec(sourceUri.trim())
+  if (dataMatch?.[1] && dataMatch[2]) {
+    return { mime: dataMatch[1], base64: dataMatch[2].replace(/\s+/g, '') }
+  }
+  const response = await fetch(sourceUri)
+  if (!response.ok) {
+    return null
+  }
+  const blob = await response.blob()
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  if (bytes.byteLength === 0) {
+    return null
+  }
+  return {
+    mime: blob.type || 'image/png',
+    base64: encodeBase64Bytes(bytes)
+  }
+}
+
+async function annotateImageViaVerbs(
+  verbs: NativeVerbs,
+  sourceUri: string
+): Promise<PickedMobileImage | null> {
+  const decoded = await readSourceUriAsBase64(sourceUri)
+  if (!decoded || decoded.base64.length === 0) {
+    return null
+  }
+  const chunkChars = Math.floor(MOBILE_CLIPBOARD_IMAGE_UPLOAD_CHUNK_BASE64_CHARS / 4) * 4
+  let offset = 0
+  for (let start = 0; start < decoded.base64.length; start += chunkChars) {
+    const chunk = decoded.base64.slice(start, start + chunkChars)
+    await verbs.stageAnnotateMedia(offset, chunk)
+    offset += base64DecodedByteLength(chunk)
+  }
+  const items = await verbs.runAnnotateMedia({
+    byteLength: offset,
+    mime: decoded.mime,
+    ...annotateCanvasLabels()
+  })
+  for await (const image of readPicked(verbs, items, 'drawing')) {
+    return image
+  }
+  return null
+}
+
 export function useMediaPicker(): MediaPicker {
   const verbs = useNativeVerbs()
 
   return useMemo<MediaPicker>(
     () => ({
       canCreateDrawing: verbs.canDrawMedia,
+      canAnnotateImage: verbs.canAnnotateMedia,
       pickImage: async (source) => {
         for await (const image of readPicked(
           verbs,
@@ -244,6 +301,9 @@ export function useMediaPicker(): MediaPicker {
           throwSkippedImageError(skipped)
         }
       }),
+      ...(verbs.canAnnotateMedia
+        ? { annotateImage: (sourceUri: string) => annotateImageViaVerbs(verbs, sourceUri) }
+        : {}),
       pickFiles: () => ({
         async *[Symbol.asyncIterator]() {
           const items = await pickFileItems(verbs)

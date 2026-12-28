@@ -85,6 +85,7 @@ export function MobileNativeChatComposer({
   contextUsage = null,
   onAttachImage,
   onCreateDrawing,
+  onAnnotateAttachment,
   onPasteImages,
   attachments = NO_ATTACHMENTS,
   imageSource,
@@ -348,6 +349,7 @@ export function MobileNativeChatComposer({
             {collapsed || !draftUnsaved ? null : <MobileNativeChatDraftUnsavedLine />}
             <MobileNativeChatComposerAttachments
               {...{ images: attachments, files, imageSource }}
+              onAnnotateImage={readOnly || editSession?.locked ? undefined : onAnnotateAttachment}
               onRemoveImage={readOnly || editSession?.locked ? undefined : onRemoveAttachment}
               onRemoveFile={readOnly || editSession?.locked ? undefined : structured?.onRemoveFile}
             />

@@ -255,6 +255,7 @@ protocol MobileWebShellDocumentSink: AnyObject {
   func documentBridgeMessage(_ json: String)
   func documentExternalNavigation(_ url: String)
   func documentCompatDrawingAction(_ action: String)
+  func documentCompatAnnotateRequest(_ payload: [String: Any])
 }
 
 /// One WKWebView and every fence on it, apart from React. The view hosts it and lays it out.
@@ -466,11 +467,55 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     guard
       compatDrawingConfig != nil,
       message.webView === webView,
-      message.frameInfo.isMainFrame,
-      let action = message.body as? String,
-      action == "arm" || action == "disarm"
+      message.frameInfo.isMainFrame
     else { return }
-    sink?.documentCompatDrawingAction(action)
+    if let action = message.body as? String, action == "arm" || action == "disarm" {
+      sink?.documentCompatDrawingAction(action)
+      return
+    }
+    if let dict = message.body as? [String: Any],
+      let action = dict["action"] as? String,
+      action == "annotate",
+      let requestId = dict["requestId"] as? String,
+      !requestId.isEmpty
+    {
+      let dataUrl = dict["dataUrl"] as? String ?? ""
+      let fileName = dict["fileName"] as? String ?? ""
+      sink?.documentCompatAnnotateRequest([
+        "requestId": requestId,
+        "dataUrl": dataUrl,
+        "fileName": fileName,
+      ])
+    }
+  }
+
+  func deliverCompatAnnotateResult(
+    requestId: String,
+    base64: String?,
+    mimeType: String?,
+    promise: Promise
+  ) {
+    guard !destroyed else {
+      promise.resolve(false)
+      return
+    }
+    webView.callAsyncJavaScript(
+      MobileWebShellDrawingCompat.completeAnnotateCallScript(),
+      arguments: [
+        "requestId": requestId,
+        "base64": base64 ?? NSNull(),
+        "mimeType": mimeType ?? "image/png",
+      ],
+      in: nil,
+      in: .page
+    ) { result in
+      switch result {
+      case .success(let value):
+        promise.resolve((value as? Bool) ?? false)
+      case .failure:
+        promise.resolve(false)
+      }
+    }
   }
 
   /// Use the loaded session, not latest props; the replaced same-origin document survives until commit.

@@ -78,6 +78,7 @@ export const mediaNameResultSchema = z.strictObject({
 })
 
 export const BRIDGE_MEDIA_DRAW_VERB = 'native.media.draw'
+export const BRIDGE_MEDIA_ANNOTATE_VERB = 'native.media.annotate'
 
 // Optional localized toolbar labels for the native PencilKit sheet; older/default callers may send {}.
 export const mediaDrawParamsSchema = z.strictObject({
@@ -90,6 +91,44 @@ export const mediaDrawParamsSchema = z.strictObject({
 })
 
 export type BridgeMediaDrawParams = z.infer<typeof mediaDrawParamsSchema>
+
+const mediaAnnotateStageParamsSchema = z.strictObject({
+  action: z.literal('stage'),
+  offset: byteOffsetSchema,
+  base64: z
+    .string()
+    .min(1)
+    .max(MOBILE_CLIPBOARD_IMAGE_UPLOAD_CHUNK_BASE64_CHARS)
+    .regex(BASE64_PATTERN)
+})
+
+const mediaAnnotateRunParamsSchema = z.strictObject({
+  action: z.literal('run'),
+  byteLength: byteOffsetSchema.min(1),
+  mime: z.string().max(BRIDGE_MEDIA_MIME_MAX_CHARS).regex(MIME_PATTERN).optional(),
+  title: z.string().min(1).max(120).optional(),
+  cancelLabel: z.string().min(1).max(64).optional(),
+  doneLabel: z.string().min(1).max(64).optional(),
+  undoLabel: z.string().min(1).max(64).optional(),
+  redoLabel: z.string().min(1).max(64).optional(),
+  clearLabel: z.string().min(1).max(64).optional(),
+  penLabel: z.string().min(1).max(64).optional(),
+  arrowLabel: z.string().min(1).max(64).optional(),
+  textLabel: z.string().min(1).max(64).optional(),
+  textPlaceholder: z.string().min(1).max(120).optional(),
+  textConfirmLabel: z.string().min(1).max(64).optional()
+})
+
+export const mediaAnnotateParamsSchema = z.discriminatedUnion('action', [
+  mediaAnnotateStageParamsSchema,
+  mediaAnnotateRunParamsSchema
+])
+
+export type BridgeMediaAnnotateParams = z.infer<typeof mediaAnnotateParamsSchema>
+export type BridgeMediaAnnotateRunParams = Omit<
+  z.infer<typeof mediaAnnotateRunParamsSchema>,
+  'action'
+>
 
 // Optional verb: reports skipped items from a partial multi-select without breaking strict mediaPickResultSchema for older pages.
 export const mediaSkippedParamsSchema = z.strictObject({})

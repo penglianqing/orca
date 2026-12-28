@@ -45,14 +45,29 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
   } | null
   // iOS only: true while native interactive keyboard drag or its settle transition is active.
   onInteractiveKeyboardDragChange?: (event: NativeSyntheticEvent<{ active: boolean }>) => void
-  // iPad legacy-bundle compat: present only when PencilKit is available and the loaded desktop page lacks native.media.draw.
+  // iPad legacy-bundle compat: present only when PencilKit is available and the loaded desktop page lacks native.media.draw / native.media.annotate.
   compatDrawingConfig?: {
+    readonly enableCreateDrawing: '1' | '0'
+    readonly enableAnnotate: '1' | '0'
     readonly sheetTitle: string
     readonly photosLabel: string
     readonly filesLabel: string
     readonly drawingLabel: string
+    readonly annotateLabel: string
+    readonly removeImageLabel: string
+    readonly removeFilePrefix: string
+    readonly removeFileSuffix: string
+    readonly uploadingImageLabel: string
+    readonly uploadingFilePrefix: string
   } | null
   onCompatDrawingAction?: (event: NativeSyntheticEvent<{ action: 'arm' | 'disarm' }>) => void
+  onCompatAnnotateRequest?: (
+    event: NativeSyntheticEvent<{
+      requestId: string
+      dataUrl: string
+      fileName: string
+    }>
+  ) => void
 }
 
 /** What a ref on the view carries. Expo puts the view's functions on the component prototype. */
@@ -60,6 +75,11 @@ export type OrcaMobileWebShellViewHandle = {
   // Post raw JSON; reject over-cap messages or unavailable receivers (no page handshake, navigation, load failure, renderer gone) so host requests cannot silently hang.
   // Resolve does not prove delivery: iOS reports callAsyncJavaScript failures, Android’s void postMessage only proves enqueue. Require a page acknowledgment for delivery.
   postBridgeMessage: (json: string) => Promise<void>
+  deliverCompatAnnotateResult?: (
+    requestId: string,
+    base64: string | null,
+    mimeType: string | null
+  ) => Promise<boolean>
 }
 
 // Render activated generation at private origin; retry by remounting under a new key to reinstall fences. postBridgeMessage cannot report load success.

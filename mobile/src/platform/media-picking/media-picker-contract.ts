@@ -78,8 +78,10 @@ export class ImageLibraryPermissionError extends Error {
 // A hook supplies the page’s bridge context. Cancellation returns null/empty; refusal rejects so callers can show failure.
 export type MediaPicker = {
   readonly canCreateDrawing?: boolean
+  readonly canAnnotateImage?: boolean
   pickImage: (source: MobileImageSource) => Promise<PickedMobileImage | null>
   pickImages: (source: MobileImageSource) => AsyncIterable<PickedMobileImage>
+  annotateImage?: (sourceUri: string) => Promise<PickedMobileImage | null>
   pickFiles: () => AsyncIterable<PickedMobileFile>
   /** Absent where the shell can't keep picked files for chunked reads (native screens, older shells). */
   pickStagedFiles?: () => Promise<readonly StagedMobileFile[]>

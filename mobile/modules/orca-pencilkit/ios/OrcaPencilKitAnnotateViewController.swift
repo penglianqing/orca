@@ -1,0 +1,716 @@
+import PencilKit
+import UIKit
+
+struct OrcaPencilKitAnnotateCopy {
+  let title: String
+  let cancelLabel: String
+  let doneLabel: String
+  let undoLabel: String
+  let redoLabel: String
+  let clearLabel: String
+  let penLabel: String
+  let arrowLabel: String
+  let textLabel: String
+  let textPlaceholder: String
+  let textConfirmLabel: String
+
+  static func resolved(
+    title: String?,
+    cancelLabel: String?,
+    doneLabel: String?,
+    undoLabel: String?,
+    redoLabel: String?,
+    clearLabel: String?,
+    penLabel: String?,
+    arrowLabel: String?,
+    textLabel: String?,
+    textPlaceholder: String?,
+    textConfirmLabel: String?
+  ) -> OrcaPencilKitAnnotateCopy {
+    let preferred = Locale.preferredLanguages.first?.lowercased() ?? "en"
+    let isTraditionalChinese =
+      preferred.hasPrefix("zh-hant") || preferred.contains("-tw") || preferred.contains("-hk") || preferred.contains("-mo")
+    let isChinese = preferred.hasPrefix("zh")
+
+    func localized(_ en: String, _ zh: String, _ zhHant: String) -> String {
+      if isTraditionalChinese { return zhHant }
+      if isChinese { return zh }
+      return en
+    }
+
+    return OrcaPencilKitAnnotateCopy(
+      title: nonEmpty(title) ?? localized("Annotate", "标注", "標註"),
+      cancelLabel: nonEmpty(cancelLabel) ?? localized("Cancel", "取消", "取消"),
+      doneLabel: nonEmpty(doneLabel) ?? localized("Done", "完成", "完成"),
+      undoLabel: nonEmpty(undoLabel) ?? localized("Undo", "撤销", "還原"),
+      redoLabel: nonEmpty(redoLabel) ?? localized("Redo", "重做", "重做"),
+      clearLabel: nonEmpty(clearLabel) ?? localized("Clear", "清空", "清除"),
+      penLabel: nonEmpty(penLabel) ?? localized("Pen", "画笔", "畫筆"),
+      arrowLabel: nonEmpty(arrowLabel) ?? localized("Arrow", "箭头", "箭頭"),
+      textLabel: nonEmpty(textLabel) ?? localized("Text", "文字", "文字"),
+      textPlaceholder: nonEmpty(textPlaceholder) ?? localized("Add label…", "输入标注文字…", "輸入標註文字…"),
+      textConfirmLabel: nonEmpty(textConfirmLabel) ?? localized("Add", "添加", "新增")
+    )
+  }
+
+  private static func nonEmpty(_ value: String?) -> String? {
+    guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+      return nil
+    }
+    return trimmed
+  }
+}
+
+private final class OrcaAnnotationOverlayView: UIView {
+  var arrows: [OrcaAnnotationArrow] = [] {
+    didSet { setNeedsDisplay() }
+  }
+  var previewArrow: OrcaAnnotationArrow? {
+    didSet { setNeedsDisplay() }
+  }
+  var texts: [OrcaAnnotationText] = [] {
+    didSet { setNeedsDisplay() }
+  }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    isOpaque = false
+    contentMode = .redraw
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func draw(_ rect: CGRect) {
+    guard let context = UIGraphicsGetCurrentContext(),
+      bounds.width > 0, bounds.height > 0
+    else {
+      return
+    }
+    for arrow in arrows {
+      OrcaAnnotationRenderer.drawArrow(arrow, in: bounds.size, context: context)
+    }
+    if let previewArrow {
+      OrcaAnnotationRenderer.drawArrow(previewArrow, in: bounds.size, context: context, isPreview: true)
+    }
+    for text in texts {
+      OrcaAnnotationRenderer.drawText(text, in: bounds.size, context: context)
+    }
+  }
+}
+
+final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver {
+  private let baseImage: UIImage
+  private let canonicalSize: CGSize
+  private let copy: OrcaPencilKitAnnotateCopy
+  private var completion: ((OrcaPencilKitCanvasOutcome) -> Void)?
+
+  private let toolBarContainer = UIView()
+  private let toolBarDivider = UIView()
+  private lazy var toolSegmentedControl: UISegmentedControl = {
+    let control = UISegmentedControl(items: [copy.penLabel, copy.arrowLabel, copy.textLabel])
+    control.selectedSegmentIndex = OrcaAnnotationTool.pen.rawValue
+    control.accessibilityIdentifier = "orca-annotate-tool-selector"
+    control.addTarget(self, action: #selector(handleToolChanged), for: .valueChanged)
+    return control
+  }()
+
+  private let stageContainerView = UIView()
+  private let imageView = UIImageView()
+  private let canvasView = PKCanvasView()
+  private let overlayView = OrcaAnnotationOverlayView()
+  private let toolPicker = PKToolPicker()
+
+  private lazy var cancelButton = UIBarButtonItem(
+    title: copy.cancelLabel,
+    style: .plain,
+    target: self,
+    action: #selector(handleCancel)
+  )
+  private lazy var doneButton = UIBarButtonItem(
+    title: copy.doneLabel,
+    style: .done,
+    target: self,
+    action: #selector(handleDone)
+  )
+  private lazy var clearButton = UIBarButtonItem(
+    image: UIImage(systemName: "trash"),
+    style: .plain,
+    target: self,
+    action: #selector(handleClear)
+  )
+  private lazy var undoButton = UIBarButtonItem(
+    image: UIImage(systemName: "arrow.uturn.backward"),
+    style: .plain,
+    target: self,
+    action: #selector(handleUndo)
+  )
+  private lazy var redoButton = UIBarButtonItem(
+    image: UIImage(systemName: "arrow.uturn.forward"),
+    style: .plain,
+    target: self,
+    action: #selector(handleRedo)
+  )
+
+  private var activeTool: OrcaAnnotationTool = .pen
+  private var canonicalDrawing = PKDrawing()
+  private var arrows: [OrcaAnnotationArrow] = []
+  private var texts: [OrcaAnnotationText] = []
+  private var undoStack: [OrcaAnnotationSnapshot] = []
+  private var redoStack: [OrcaAnnotationSnapshot] = []
+
+  private var currentImageRect: CGRect = .zero
+  private var isSynchronizingCanvas = false
+  private var isDismissing = false
+  private var isExporting = false
+  private var pendingOutcome: OrcaPencilKitCanvasOutcome?
+
+  private var arrowStartNormalized: CGPoint?
+  private var draggingTextIndex: Int?
+  private var draggingTextInitialSnapshot: OrcaAnnotationSnapshot?
+
+  init(
+    baseImage: UIImage,
+    copy: OrcaPencilKitAnnotateCopy,
+    completion: @escaping (OrcaPencilKitCanvasOutcome) -> Void
+  ) {
+    self.baseImage = baseImage
+    self.canonicalSize = OrcaAnnotationGeometry.canonicalSize(for: baseImage.size)
+    self.copy = copy
+    self.completion = completion
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  deinit {
+    if let pending = completion {
+      completion = nil
+      pending(pendingOutcome ?? .cancelled)
+    }
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .secondarySystemBackground
+    isModalInPresentation = true
+    navigationController?.isModalInPresentation = true
+
+    configureNavigationBar()
+    configureToolBar()
+    configureStageViews()
+    configureOverlayGestures()
+    applyToolMode(.pen, animatedToolPicker: false)
+    updateToolbarState()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    syncImageStageLayout()
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    syncImageStageLayout()
+    if !isDismissing {
+      if activeTool == .pen {
+        presentToolPicker()
+      } else {
+        hideToolPicker()
+      }
+      updateToolbarState()
+    }
+  }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    if isBeingDismissed || navigationController?.isBeingDismissed == true {
+      isDismissing = true
+      hideToolPicker()
+    }
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed || navigationController?.isBeingDismissed == true {
+      finish(with: pendingOutcome ?? .cancelled)
+    }
+  }
+
+  override func viewWillTransition(
+    to size: CGSize,
+    with coordinator: UIViewControllerTransitionCoordinator
+  ) {
+    super.viewWillTransition(to: size, with: coordinator)
+    coordinator.animate(alongsideTransition: { [weak self] _ in
+      self?.view.setNeedsLayout()
+      self?.view.layoutIfNeeded()
+    }) { [weak self] _ in
+      guard let self, !self.isDismissing else { return }
+      self.syncImageStageLayout()
+      if self.activeTool == .pen {
+        self.presentToolPicker()
+      } else {
+        self.hideToolPicker()
+      }
+    }
+  }
+
+  // MARK: - Setup
+
+  private func configureNavigationBar() {
+    title = copy.title
+    navigationItem.largeTitleDisplayMode = .never
+    navigationItem.leftBarButtonItem = cancelButton
+
+    cancelButton.accessibilityLabel = copy.cancelLabel
+    cancelButton.accessibilityIdentifier = "orca-annotate-cancel"
+    doneButton.accessibilityLabel = copy.doneLabel
+    doneButton.accessibilityIdentifier = "orca-annotate-done"
+    clearButton.accessibilityLabel = copy.clearLabel
+    clearButton.accessibilityIdentifier = "orca-annotate-clear"
+    undoButton.accessibilityLabel = copy.undoLabel
+    undoButton.accessibilityIdentifier = "orca-annotate-undo"
+    redoButton.accessibilityLabel = copy.redoLabel
+    redoButton.accessibilityIdentifier = "orca-annotate-redo"
+
+    navigationItem.rightBarButtonItems = [doneButton, clearButton, redoButton, undoButton]
+  }
+
+  private func configureToolBar() {
+    toolBarContainer.translatesAutoresizingMaskIntoConstraints = false
+    toolBarContainer.backgroundColor = .systemBackground
+
+    toolSegmentedControl.translatesAutoresizingMaskIntoConstraints = false
+    toolBarContainer.addSubview(toolSegmentedControl)
+
+    toolBarDivider.translatesAutoresizingMaskIntoConstraints = false
+    toolBarDivider.backgroundColor = .separator
+    toolBarContainer.addSubview(toolBarDivider)
+
+    view.addSubview(toolBarContainer)
+    NSLayoutConstraint.activate([
+      toolBarContainer.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+      toolBarContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      toolBarContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      toolBarContainer.heightAnchor.constraint(equalToConstant: 48),
+
+      toolSegmentedControl.centerXAnchor.constraint(equalTo: toolBarContainer.centerXAnchor),
+      toolSegmentedControl.centerYAnchor.constraint(equalTo: toolBarContainer.centerYAnchor),
+      toolSegmentedControl.widthAnchor.constraint(lessThanOrEqualTo: toolBarContainer.widthAnchor, constant: -32),
+      toolSegmentedControl.widthAnchor.constraint(greaterThanOrEqualToConstant: 240),
+
+      toolBarDivider.leadingAnchor.constraint(equalTo: toolBarContainer.leadingAnchor),
+      toolBarDivider.trailingAnchor.constraint(equalTo: toolBarContainer.trailingAnchor),
+      toolBarDivider.bottomAnchor.constraint(equalTo: toolBarContainer.bottomAnchor),
+      toolBarDivider.heightAnchor.constraint(equalToConstant: 0.5),
+    ])
+  }
+
+  private func configureStageViews() {
+    stageContainerView.translatesAutoresizingMaskIntoConstraints = false
+    stageContainerView.backgroundColor = .secondarySystemBackground
+    stageContainerView.clipsToBounds = true
+    stageContainerView.accessibilityIdentifier = "orca-annotate-stage"
+    view.addSubview(stageContainerView)
+
+    NSLayoutConstraint.activate([
+      stageContainerView.topAnchor.constraint(equalTo: toolBarContainer.bottomAnchor),
+      stageContainerView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+      stageContainerView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+      stageContainerView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+    ])
+
+    imageView.image = baseImage
+    imageView.contentMode = .scaleToFill
+    imageView.backgroundColor = .white
+    imageView.layer.borderColor = UIColor.separator.cgColor
+    imageView.layer.borderWidth = 0.5
+    imageView.isUserInteractionEnabled = false
+    imageView.accessibilityIdentifier = "orca-annotate-image"
+    stageContainerView.addSubview(imageView)
+
+    canvasView.delegate = self
+    canvasView.drawingPolicy = .anyInput
+    canvasView.backgroundColor = .clear
+    canvasView.isOpaque = false
+    // Force light interface style so ink colors render deterministically over screenshots
+    // and match exported PNG colors without dark-mode inversion.
+    canvasView.overrideUserInterfaceStyle = .light
+    canvasView.isScrollEnabled = false
+    canvasView.bounces = false
+    canvasView.minimumZoomScale = 1.0
+    canvasView.maximumZoomScale = 1.0
+    canvasView.showsHorizontalScrollIndicator = false
+    canvasView.showsVerticalScrollIndicator = false
+    canvasView.contentInsetAdjustmentBehavior = .never
+    canvasView.accessibilityIdentifier = "orca-annotate-canvas"
+    stageContainerView.addSubview(canvasView)
+
+    overlayView.accessibilityIdentifier = "orca-annotate-overlay"
+    stageContainerView.addSubview(overlayView)
+
+    toolPicker.addObserver(canvasView)
+    toolPicker.addObserver(self)
+  }
+
+  private func configureOverlayGestures() {
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(handleOverlayPan(_:)))
+    pan.maximumNumberOfTouches = 1
+    overlayView.addGestureRecognizer(pan)
+
+    let tap = UITapGestureRecognizer(target: self, action: #selector(handleOverlayTap(_:)))
+    tap.require(toFail: pan)
+    overlayView.addGestureRecognizer(tap)
+  }
+
+  // MARK: - Image Coordinate Alignment
+
+  private func syncImageStageLayout() {
+    let insetBounds = stageContainerView.bounds.insetBy(dx: 16, dy: 16)
+    let nextRect = OrcaAnnotationGeometry.aspectFitRect(for: baseImage.size, in: insetBounds)
+    guard nextRect.width > 1, nextRect.height > 1 else { return }
+
+    let changed =
+      abs(nextRect.origin.x - currentImageRect.origin.x) > 0.25 ||
+      abs(nextRect.origin.y - currentImageRect.origin.y) > 0.25 ||
+      abs(nextRect.width - currentImageRect.width) > 0.25 ||
+      abs(nextRect.height - currentImageRect.height) > 0.25
+    guard changed else { return }
+
+    currentImageRect = nextRect
+    imageView.frame = nextRect
+    canvasView.frame = nextRect
+    overlayView.frame = nextRect
+
+    reprojectCanonicalDrawingIntoCanvas()
+    overlayView.setNeedsDisplay()
+  }
+
+  private func reprojectCanonicalDrawingIntoCanvas() {
+    guard currentImageRect.width > 0, canonicalSize.width > 0 else { return }
+    let scale = currentImageRect.width / canonicalSize.width
+    isSynchronizingCanvas = true
+    canvasView.drawing = canonicalDrawing.transformed(
+      using: CGAffineTransform(scaleX: scale, y: scale)
+    )
+    isSynchronizingCanvas = false
+  }
+
+  // MARK: - Tool Modes
+
+  private func applyToolMode(_ tool: OrcaAnnotationTool, animatedToolPicker: Bool) {
+    activeTool = tool
+    arrowStartNormalized = nil
+    overlayView.previewArrow = nil
+    draggingTextIndex = nil
+    draggingTextInitialSnapshot = nil
+
+    switch tool {
+    case .pen:
+      canvasView.isUserInteractionEnabled = true
+      overlayView.isUserInteractionEnabled = false
+      if animatedToolPicker && view.window != nil && !isDismissing {
+        presentToolPicker()
+      }
+    case .arrow, .text:
+      hideToolPicker()
+      canvasView.isUserInteractionEnabled = false
+      overlayView.isUserInteractionEnabled = true
+    }
+  }
+
+  private func presentToolPicker() {
+    toolPicker.setVisible(true, forFirstResponder: canvasView)
+    if !canvasView.isFirstResponder {
+      canvasView.becomeFirstResponder()
+    }
+  }
+
+  private func hideToolPicker() {
+    toolPicker.setVisible(false, forFirstResponder: canvasView)
+    if canvasView.isFirstResponder {
+      canvasView.resignFirstResponder()
+    }
+  }
+
+  // MARK: - Unified Undo/Redo State
+
+  private func currentSnapshot() -> OrcaAnnotationSnapshot {
+    OrcaAnnotationSnapshot(
+      canonicalDrawing: canonicalDrawing,
+      arrows: arrows,
+      texts: texts
+    )
+  }
+
+  private func pushUndoSnapshot(_ snapshot: OrcaAnnotationSnapshot) {
+    undoStack.append(snapshot)
+    redoStack.removeAll()
+  }
+
+  private func restoreSnapshot(_ snapshot: OrcaAnnotationSnapshot) {
+    canonicalDrawing = snapshot.canonicalDrawing
+    arrows = snapshot.arrows
+    texts = snapshot.texts
+    reprojectCanonicalDrawingIntoCanvas()
+    overlayView.arrows = arrows
+    overlayView.texts = texts
+    updateToolbarState()
+  }
+
+  private var hasAnnotations: Bool {
+    if !arrows.isEmpty || !texts.isEmpty {
+      return true
+    }
+    let bounds = canonicalDrawing.bounds.standardized
+    return !canonicalDrawing.strokes.isEmpty && !bounds.isEmpty && bounds.width > 0 && bounds.height > 0
+  }
+
+  private func updateToolbarState() {
+    let hasContent = hasAnnotations
+    doneButton.isEnabled = hasContent && !isExporting
+    clearButton.isEnabled = hasContent && !isExporting
+    undoButton.isEnabled = !undoStack.isEmpty && !isExporting
+    redoButton.isEnabled = !redoStack.isEmpty && !isExporting
+  }
+
+  private func finish(with outcome: OrcaPencilKitCanvasOutcome) {
+    guard let callback = completion else {
+      return
+    }
+    completion = nil
+    callback(outcome)
+  }
+
+  // MARK: - PKCanvasViewDelegate
+
+  func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+    guard !isSynchronizingCanvas, currentImageRect.width > 0, canonicalSize.width > 0 else {
+      return
+    }
+    let scale = canonicalSize.width / currentImageRect.width
+    let nextCanonical = canvasView.drawing.transformed(
+      using: CGAffineTransform(scaleX: scale, y: scale)
+    )
+    pushUndoSnapshot(currentSnapshot())
+    canonicalDrawing = nextCanonical
+    updateToolbarState()
+  }
+
+  // MARK: - Overlay Gestures (Arrow & Text)
+
+  @objc private func handleOverlayPan(_ gesture: UIPanGestureRecognizer) {
+    let location = gesture.location(in: overlayView)
+    let normalized = OrcaAnnotationGeometry.normalizedPoint(fromLocal: location, in: overlayView.bounds.size)
+
+    if activeTool == .arrow {
+      switch gesture.state {
+      case .began:
+        arrowStartNormalized = normalized
+        overlayView.previewArrow = OrcaAnnotationArrow(start: normalized, end: normalized)
+      case .changed:
+        guard let start = arrowStartNormalized else { return }
+        overlayView.previewArrow = OrcaAnnotationArrow(start: start, end: normalized)
+      case .ended:
+        defer {
+          arrowStartNormalized = nil
+          overlayView.previewArrow = nil
+        }
+        guard let start = arrowStartNormalized else { return }
+        if OrcaAnnotationGeometry.isSignificantArrow(
+          start: start,
+          end: normalized,
+          in: overlayView.bounds.size
+        ) {
+          pushUndoSnapshot(currentSnapshot())
+          arrows.append(OrcaAnnotationArrow(start: start, end: normalized))
+          overlayView.arrows = arrows
+          updateToolbarState()
+        }
+      default:
+        arrowStartNormalized = nil
+        overlayView.previewArrow = nil
+      }
+      return
+    }
+
+    if activeTool == .text {
+      switch gesture.state {
+      case .began:
+        if let hitIndex = OrcaAnnotationRenderer.hitTestText(
+          at: location,
+          texts: texts,
+          in: overlayView.bounds.size
+        ) {
+          draggingTextIndex = hitIndex
+          draggingTextInitialSnapshot = currentSnapshot()
+        }
+      case .changed:
+        guard let idx = draggingTextIndex, texts.indices.contains(idx) else { return }
+        texts[idx].anchor = normalized
+        overlayView.texts = texts
+      case .ended:
+        if let idx = draggingTextIndex,
+          let initial = draggingTextInitialSnapshot,
+          texts.indices.contains(idx),
+          texts[idx].anchor != initial.texts[idx].anchor
+        {
+          pushUndoSnapshot(initial)
+          updateToolbarState()
+        }
+        draggingTextIndex = nil
+        draggingTextInitialSnapshot = nil
+      default:
+        if let initial = draggingTextInitialSnapshot {
+          restoreSnapshot(initial)
+        }
+        draggingTextIndex = nil
+        draggingTextInitialSnapshot = nil
+      }
+    }
+  }
+
+  @objc private func handleOverlayTap(_ gesture: UITapGestureRecognizer) {
+    guard activeTool == .text, gesture.state == .ended else { return }
+    let location = gesture.location(in: overlayView)
+    let normalized = OrcaAnnotationGeometry.normalizedPoint(fromLocal: location, in: overlayView.bounds.size)
+
+    if let existingIndex = OrcaAnnotationRenderer.hitTestText(
+      at: location,
+      texts: texts,
+      in: overlayView.bounds.size
+    ) {
+      presentTextInputAlert(
+        initialText: texts[existingIndex].text,
+        existingIndex: existingIndex,
+        anchor: texts[existingIndex].anchor
+      )
+    } else {
+      presentTextInputAlert(initialText: "", existingIndex: nil, anchor: normalized)
+    }
+  }
+
+  private func presentTextInputAlert(
+    initialText: String,
+    existingIndex: Int?,
+    anchor: CGPoint
+  ) {
+    let alert = UIAlertController(title: copy.textLabel, message: nil, preferredStyle: .alert)
+    alert.addTextField { [copy] field in
+      field.text = initialText
+      field.placeholder = copy.textPlaceholder
+      field.autocapitalizationType = .sentences
+      field.returnKeyType = .done
+      field.clearButtonMode = .whileEditing
+      field.accessibilityIdentifier = "orca-annotate-text-input"
+    }
+    alert.addAction(UIAlertAction(title: copy.cancelLabel, style: .cancel))
+    let confirmAction = UIAlertAction(title: copy.textConfirmLabel, style: .default) { [weak self, weak alert] _ in
+      guard let self else { return }
+      let raw = alert?.textFields?.first?.text ?? ""
+      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      if let existingIndex, self.texts.indices.contains(existingIndex) {
+        if trimmed.isEmpty {
+          self.pushUndoSnapshot(self.currentSnapshot())
+          self.texts.remove(at: existingIndex)
+          self.overlayView.texts = self.texts
+          self.updateToolbarState()
+        } else if trimmed != self.texts[existingIndex].text {
+          self.pushUndoSnapshot(self.currentSnapshot())
+          self.texts[existingIndex] = OrcaAnnotationText(
+            id: self.texts[existingIndex].id,
+            text: trimmed,
+            anchor: self.texts[existingIndex].anchor
+          )
+          self.overlayView.texts = self.texts
+          self.updateToolbarState()
+        }
+      } else if !trimmed.isEmpty {
+        self.pushUndoSnapshot(self.currentSnapshot())
+        self.texts.append(OrcaAnnotationText(text: trimmed, anchor: anchor))
+        self.overlayView.texts = self.texts
+        self.updateToolbarState()
+      }
+    }
+    alert.addAction(confirmAction)
+    alert.preferredAction = confirmAction
+    present(alert, animated: true)
+  }
+
+  // MARK: - Actions
+
+  @objc private func handleToolChanged() {
+    guard let nextTool = OrcaAnnotationTool(rawValue: toolSegmentedControl.selectedSegmentIndex) else {
+      return
+    }
+    applyToolMode(nextTool, animatedToolPicker: true)
+  }
+
+  @objc private func handleUndo() {
+    guard let previous = undoStack.popLast() else { return }
+    redoStack.append(currentSnapshot())
+    restoreSnapshot(previous)
+  }
+
+  @objc private func handleRedo() {
+    guard let next = redoStack.popLast() else { return }
+    undoStack.append(currentSnapshot())
+    restoreSnapshot(next)
+  }
+
+  @objc private func handleClear() {
+    guard hasAnnotations else { return }
+    pushUndoSnapshot(currentSnapshot())
+    canonicalDrawing = PKDrawing()
+    arrows = []
+    texts = []
+    reprojectCanonicalDrawingIntoCanvas()
+    overlayView.arrows = []
+    overlayView.texts = []
+    updateToolbarState()
+  }
+
+  @objc private func handleCancel() {
+    guard !isExporting else { return }
+    isDismissing = true
+    pendingOutcome = .cancelled
+    hideToolPicker()
+    dismiss(animated: true) { [weak self] in
+      self?.finish(with: .cancelled)
+    }
+  }
+
+  @objc private func handleDone() {
+    guard hasAnnotations, !isExporting else { return }
+    isExporting = true
+    updateToolbarState()
+
+    let outcome: OrcaPencilKitCanvasOutcome
+    do {
+      let exported = try OrcaPencilKitExporter.exportAnnotated(
+        baseImage: baseImage,
+        canonicalSize: canonicalSize,
+        canonicalDrawing: canonicalDrawing,
+        arrows: arrows,
+        texts: texts
+      )
+      outcome = .exported(exported)
+    } catch {
+      outcome = .failed(error)
+    }
+
+    isDismissing = true
+    pendingOutcome = outcome
+    hideToolPicker()
+    dismiss(animated: true) { [weak self] in
+      self?.finish(with: outcome)
+    }
+  }
+}

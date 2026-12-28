@@ -110,7 +110,7 @@ public class OrcaMobileWebShellModule: Module {
     }
 
     View(OrcaMobileWebShellView.self) {
-      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange", "onCompatDrawingAction")
+      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange", "onCompatDrawingAction", "onCompatAnnotateRequest")
 
       Prop("generationDirectory") { (view: OrcaMobileWebShellView, value: String) in
         view.setGenerationDirectory(value)
@@ -147,6 +147,22 @@ public class OrcaMobileWebShellModule: Module {
       AsyncFunction("postBridgeMessage") {
         (view: OrcaMobileWebShellView, json: String, promise: Promise) in
         try view.postBridgeMessage(json, promise: promise)
+      }
+
+      AsyncFunction("deliverCompatAnnotateResult") {
+        (
+          view: OrcaMobileWebShellView,
+          requestId: String,
+          base64: String?,
+          mimeType: String?,
+          promise: Promise
+        ) in
+        view.deliverCompatAnnotateResult(
+          requestId: requestId,
+          base64: base64,
+          mimeType: mimeType,
+          promise: promise
+        )
       }
 
       OnViewDidUpdateProps { (view: OrcaMobileWebShellView) in

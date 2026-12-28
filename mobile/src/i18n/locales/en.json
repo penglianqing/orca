@@ -3446,7 +3446,13 @@
     "drawingCanvas": {
       "undo": "Undo",
       "redo": "Redo",
-      "clear": "Clear"
+      "clear": "Clear",
+      "annotateTitle": "Annotate",
+      "pen": "Pen",
+      "arrow": "Arrow",
+      "text": "Text",
+      "textPlaceholder": "Add label…",
+      "addText": "Add"
     },
     "nativeChatAttachActions": {
       "photos": "Photos",
@@ -4225,6 +4231,7 @@
       "file": "File",
       "fileMeta": "{{type}} · {{size}}",
       "attachedImage": "Attached image",
+      "annotateImage": "Annotate",
       "removeImage": "Remove image",
       "uploadingFile": "Uploading {{name}}",
       "removeFile": "Remove {{name}}",

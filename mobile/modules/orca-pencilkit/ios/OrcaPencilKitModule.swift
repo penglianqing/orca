@@ -10,6 +10,22 @@ struct OrcaPencilKitOpenOptions: Record {
   @Field var clearLabel: String?
 }
 
+struct OrcaPencilKitAnnotateOptions: Record {
+  @Field var sourceUri: String?
+  @Field var sourceBase64: String?
+  @Field var title: String?
+  @Field var cancelLabel: String?
+  @Field var doneLabel: String?
+  @Field var undoLabel: String?
+  @Field var redoLabel: String?
+  @Field var clearLabel: String?
+  @Field var penLabel: String?
+  @Field var arrowLabel: String?
+  @Field var textLabel: String?
+  @Field var textPlaceholder: String?
+  @Field var textConfirmLabel: String?
+}
+
 public class OrcaPencilKitModule: Module {
   private var isPresenting = false
 
@@ -69,6 +85,77 @@ public class OrcaPencilKitModule: Module {
       navigationController.modalPresentationStyle = .pageSheet
       navigationController.isModalInPresentation = true
       navigationController.preferredContentSize = CGSize(width: 920, height: 720)
+      presenter.present(navigationController, animated: true)
+    }.runOnQueue(.main)
+
+    AsyncFunction("annotateImage") { (options: OrcaPencilKitAnnotateOptions, promise: Promise) in
+      guard UIDevice.current.userInterfaceIdiom == .pad else {
+        promise.reject(OrcaPencilKitUnsupportedException())
+        return
+      }
+      guard !self.isPresenting else {
+        promise.reject(OrcaPencilKitBusyException())
+        return
+      }
+      guard let presenter = self.activeTopViewController() else {
+        promise.reject(OrcaPencilKitPresenterUnavailableException())
+        return
+      }
+
+      let baseImage: UIImage
+      do {
+        baseImage = try OrcaPencilKitExporter.loadNormalizedImage(
+          sourceUri: options.sourceUri,
+          sourceBase64: options.sourceBase64
+        )
+      } catch {
+        promise.reject("ORCA_PENCILKIT_INVALID_SOURCE", error.localizedDescription)
+        return
+      }
+
+      presenter.view.window?.endEditing(true)
+
+      DispatchQueue.global(qos: .utility).async {
+        OrcaPencilKitExporter.cleanupStaleTemporaryDrawings()
+      }
+
+      let copy = OrcaPencilKitAnnotateCopy.resolved(
+        title: options.title,
+        cancelLabel: options.cancelLabel,
+        doneLabel: options.doneLabel,
+        undoLabel: options.undoLabel,
+        redoLabel: options.redoLabel,
+        clearLabel: options.clearLabel,
+        penLabel: options.penLabel,
+        arrowLabel: options.arrowLabel,
+        textLabel: options.textLabel,
+        textPlaceholder: options.textPlaceholder,
+        textConfirmLabel: options.textConfirmLabel
+      )
+
+      self.isPresenting = true
+      let module = self
+      let annotateController = OrcaPencilKitAnnotateViewController(
+        baseImage: baseImage,
+        copy: copy
+      ) { [weak module] outcome in
+        module?.isPresenting = false
+        switch outcome {
+        case .exported(let result):
+          var payload = result.dictionary
+          payload["cancelled"] = false
+          promise.resolve(payload)
+        case .cancelled:
+          promise.resolve(["cancelled": true])
+        case .failed(let error):
+          promise.reject("ORCA_PENCILKIT_ANNOTATE_FAILED", error.localizedDescription)
+        }
+      }
+
+      let navigationController = UINavigationController(rootViewController: annotateController)
+      navigationController.modalPresentationStyle = .pageSheet
+      navigationController.isModalInPresentation = true
+      navigationController.preferredContentSize = CGSize(width: 1024, height: 780)
       presenter.present(navigationController, animated: true)
     }.runOnQueue(.main)
   }

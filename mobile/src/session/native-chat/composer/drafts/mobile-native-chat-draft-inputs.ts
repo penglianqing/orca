@@ -92,6 +92,26 @@ export function removeMobileNativeChatDraftImages(
     images: current.images.filter((image) => !removed.has(image.id))
   }))
 }
+/** Replaces one draft image in-place (e.g. after screenshot annotation) without altering order, text, or other chips. */
+export function replaceMobileNativeChatDraftImage(
+  target: string | MobileNativeChatDraftDestination,
+  id: string,
+  replacement: Omit<PendingNativeChatImage, 'id'>
+): boolean {
+  const destination = typeof target === 'string' ? mobileNativeChatDraftDestination(target) : target
+  if (!destination.active) {
+    return false
+  }
+  const current = readMobileNativeChatDraftInputs(destination.scope)
+  if (!current.images.some((image) => image.id === id)) {
+    return false
+  }
+  updateMobileNativeChatDraftInputs(destination, (inputs) => ({
+    ...inputs,
+    images: inputs.images.map((image) => (image.id === id ? { ...replacement, id } : image))
+  }))
+  return true
+}
 function withReturned<T extends { id: string }>(held: readonly T[], returned: readonly T[]): T[] {
   return [...held, ...returned.filter(({ id }) => !held.some((chip) => chip.id === id))]
 }

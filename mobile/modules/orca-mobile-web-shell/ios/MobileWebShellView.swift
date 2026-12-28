@@ -9,6 +9,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   let onBackEdgeSwipe = EventDispatcher()
   let onInteractiveKeyboardDragChange = EventDispatcher()
   let onCompatDrawingAction = EventDispatcher()
+  let onCompatAnnotateRequest = EventDispatcher()
 
   private let backEdgeSwipe = MobileWebShellBackEdgeSwipe()
   private let interactiveKeyboardDismiss = MobileWebShellInteractiveKeyboardDismiss()
@@ -113,6 +114,24 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
     try document.postBridgeMessage(json, promise: promise)
   }
 
+  func deliverCompatAnnotateResult(
+    requestId: String,
+    base64: String?,
+    mimeType: String?,
+    promise: Promise
+  ) {
+    guard let document else {
+      promise.resolve(false)
+      return
+    }
+    document.deliverCompatAnnotateResult(
+      requestId: requestId,
+      base64: base64,
+      mimeType: mimeType,
+      promise: promise
+    )
+  }
+
   func documentLoadState(_ payload: [String: Any]) {
     onLoadState(payload)
   }
@@ -127,5 +146,9 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
 
   func documentCompatDrawingAction(_ action: String) {
     onCompatDrawingAction(["action": action])
+  }
+
+  func documentCompatAnnotateRequest(_ payload: [String: Any]) {
+    onCompatAnnotateRequest(payload)
   }
 }

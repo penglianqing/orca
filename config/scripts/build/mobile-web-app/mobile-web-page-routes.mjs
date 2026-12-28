@@ -196,6 +196,7 @@ const DECLARED_PAGE_ROUTES = [
     optionalGrants: [
       'externalNavigation',
       'native.media.draw',
+      'native.media.annotate',
       'native.media.skipped',
       'native.image.act',
       'native.speech.act',
@@ -230,6 +231,7 @@ const DECLARED_PAGE_ROUTES = [
     optionalGrants: [
       'externalNavigation',
       'native.media.draw',
+      'native.media.annotate',
       'native.media.skipped',
       'native.image.act',
       'native.speech.act',
@@ -261,6 +263,7 @@ const DECLARED_PAGE_ROUTES = [
     optionalGrants: [
       'externalNavigation',
       'native.media.draw',
+      'native.media.annotate',
       'native.media.name',
       'native.media.skipped',
       'native.pdf.view',
