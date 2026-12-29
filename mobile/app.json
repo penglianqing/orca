@@ -1,12 +1,12 @@
 {
   "expo": {
     "name": "Orca",
-    "slug": "orca-mobile",
+    "slug": "orca-ipad-selfuse",
     "version": "0.0.90",
     "orientation": "default",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/icon-selfuse.png",
     "userInterfaceStyle": "automatic",
-    "scheme": "orca",
+    "scheme": "orca-ipad-selfuse",
     "newArchEnabled": true,
     "experiments": {
       "reactCompiler": true
@@ -30,12 +30,13 @@
       "backgroundColor": "#111111"
     },
     "ios": {
-      "icon": "../resources/icon-source/icon.icon",
+      "icon": "./assets/icon-selfuse.png",
       "deploymentTarget": "16.4",
       "supportsTablet": true,
-      "bundleIdentifier": "com.stably.orca.mobile",
-      "buildNumber": "1",
+      "bundleIdentifier": "com.test.orca.ipad",
+      "buildNumber": "12",
       "infoPlist": {
+        "CFBundleDisplayName": "Orca iPad",
         "CFBundleAllowMixedLocalizations": true,
         "NSLocalNetworkUsageDescription": "Orca connects to the desktop app on your LAN.",
         "NSMicrophoneUsageDescription": "Allow Orca to use your microphone for voice dictation, transcribed on this phone or on your paired computer.",
