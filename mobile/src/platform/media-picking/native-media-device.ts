@@ -44,7 +44,7 @@ export function discardUnreturnedMediaFile(file: FsFile): void {
 }
 
 // Weigh before calling: on expo-file-system 58.0.13, File.copy() can produce empty files for piped content: URIs (#53385).
-async function copyPickedMediaIntoCache(uri: string): Promise<string> {
+export async function copyPickedMediaIntoCache(uri: string): Promise<string> {
   const destination = stagedMediaFile('bin')
   destination.create({ overwrite: true })
   try {

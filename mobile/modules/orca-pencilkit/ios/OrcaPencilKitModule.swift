@@ -8,6 +8,7 @@ struct OrcaPencilKitOpenOptions: Record {
   @Field var undoLabel: String?
   @Field var redoLabel: String?
   @Field var clearLabel: String?
+  @Field var resetViewLabel: String?
 }
 
 struct OrcaPencilKitAnnotateOptions: Record {
@@ -19,6 +20,7 @@ struct OrcaPencilKitAnnotateOptions: Record {
   @Field var undoLabel: String?
   @Field var redoLabel: String?
   @Field var clearLabel: String?
+  @Field var resetViewLabel: String?
   @Field var penLabel: String?
   @Field var arrowLabel: String?
   @Field var textLabel: String?
@@ -64,7 +66,8 @@ public class OrcaPencilKitModule: Module {
         doneLabel: options?.doneLabel,
         undoLabel: options?.undoLabel,
         redoLabel: options?.redoLabel,
-        clearLabel: options?.clearLabel
+        clearLabel: options?.clearLabel,
+        resetViewLabel: options?.resetViewLabel
       )
 
       self.isPresenting = true
@@ -82,9 +85,8 @@ public class OrcaPencilKitModule: Module {
       }
 
       let navigationController = UINavigationController(rootViewController: canvasController)
-      navigationController.modalPresentationStyle = .pageSheet
+      navigationController.modalPresentationStyle = .fullScreen
       navigationController.isModalInPresentation = true
-      navigationController.preferredContentSize = CGSize(width: 920, height: 720)
       presenter.present(navigationController, animated: true)
     }.runOnQueue(.main)
 
@@ -126,6 +128,7 @@ public class OrcaPencilKitModule: Module {
         undoLabel: options.undoLabel,
         redoLabel: options.redoLabel,
         clearLabel: options.clearLabel,
+        resetViewLabel: options.resetViewLabel,
         penLabel: options.penLabel,
         arrowLabel: options.arrowLabel,
         textLabel: options.textLabel,
@@ -153,9 +156,8 @@ public class OrcaPencilKitModule: Module {
       }
 
       let navigationController = UINavigationController(rootViewController: annotateController)
-      navigationController.modalPresentationStyle = .pageSheet
+      navigationController.modalPresentationStyle = .fullScreen
       navigationController.isModalInPresentation = true
-      navigationController.preferredContentSize = CGSize(width: 1024, height: 780)
       presenter.present(navigationController, animated: true)
     }.runOnQueue(.main)
   }

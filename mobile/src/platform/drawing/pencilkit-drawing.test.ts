@@ -11,9 +11,17 @@ import { MediaHandleRegistry } from '../../mobile-web-shell/native-capabilities/
 import { routeViewOf } from '../../mobile-web-shell/routing/page-route-policy'
 import type { Translate } from '../../i18n/mobile-i18n'
 import {
+  DRAWING_CANVAS_LOGICAL_SIZE,
   annotationAspectFitRect,
   annotationCanonicalSize,
+  annotationCenteredOffset,
   annotationExportSize,
+  annotationOverlayContentScaleFactor,
+  annotationOverscrollInsets,
+  annotationZoomRange,
+  drawingCenteredOffset,
+  drawingExportBounds,
+  drawingOverscrollInsets,
   isSignificantAnnotationArrow,
   localToNormalizedAnnotationPoint,
   normalizedToLocalAnnotationPoint,
@@ -46,9 +54,9 @@ function fakeFile(size: number) {
 
 describe('isPencilKitDrawingAvailable', () => {
   it('returns true only on iPad when the native PencilKit module is present and supported', () => {
-    expect(isPencilKitDrawingAvailable({ OS: 'ios', isPad: true }, { isSupported: () => true })).toBe(
-      true
-    )
+    expect(
+      isPencilKitDrawingAvailable({ OS: 'ios', isPad: true }, { isSupported: () => true })
+    ).toBe(true)
   })
 
   it('returns false on iPhone, Android, web, or when the native module is absent or unsupported', () => {
@@ -514,7 +522,12 @@ describe('annotation coordinate mapping across rotation and Split View resize', 
     expect(Math.abs(ptInLandscape.x - expectedLandscape.x)).toBeLessThan(1e-10)
     expect(Math.abs(ptInLandscape.y - expectedLandscape.y)).toBeLessThan(1e-10)
 
-    const ptInSplit = reprojectCanonicalPoint(ptInLandscape, landscapeRect, canonical, splitViewRect)
+    const ptInSplit = reprojectCanonicalPoint(
+      ptInLandscape,
+      landscapeRect,
+      canonical,
+      splitViewRect
+    )
     const expectedSplit = normalizedToLocalAnnotationPoint(originalAnchor, splitViewRect)
     expect(Math.abs(ptInSplit.x - expectedSplit.x)).toBeLessThan(1e-10)
     expect(Math.abs(ptInSplit.y - expectedSplit.y)).toBeLessThan(1e-10)
@@ -531,12 +544,12 @@ describe('annotation coordinate mapping across rotation and Split View resize', 
 
   it('filters micro-tap arrows and sizes exports <= 2048px without upscaling small images', () => {
     const viewSize = { width: 800, height: 600 }
-    expect(
-      isSignificantAnnotationArrow({ x: 0.5, y: 0.5 }, { x: 0.505, y: 0.505 }, viewSize)
-    ).toBe(false)
-    expect(
-      isSignificantAnnotationArrow({ x: 0.2, y: 0.3 }, { x: 0.4, y: 0.5 }, viewSize)
-    ).toBe(true)
+    expect(isSignificantAnnotationArrow({ x: 0.5, y: 0.5 }, { x: 0.505, y: 0.505 }, viewSize)).toBe(
+      false
+    )
+    expect(isSignificantAnnotationArrow({ x: 0.2, y: 0.3 }, { x: 0.4, y: 0.5 }, viewSize)).toBe(
+      true
+    )
 
     expect(annotationExportSize({ width: 800, height: 600 })).toEqual({ width: 800, height: 600 })
     expect(annotationExportSize({ width: 4000, height: 3000 })).toEqual({
@@ -547,5 +560,108 @@ describe('annotation coordinate mapping across rotation and Split View resize', 
       width: 1024,
       height: 2048
     })
+  })
+
+  it('evaluates arrow significance in screen visual points across zoom scales', () => {
+    const canonicalSize = { width: 1000, height: 750 }
+    // 5 canonical units (~3.5pt at fitScale=0.7) is filtered out at 1x fit zoom...
+    expect(
+      isSignificantAnnotationArrow({ x: 0.5, y: 0.5 }, { x: 0.505, y: 0.5 }, canonicalSize, 14, 0.7)
+    ).toBe(false)
+    // ...but at 4x zoom (zoomScale=2.8), 5 canonical units spans 14pt on screen and is accepted.
+    expect(
+      isSignificantAnnotationArrow({ x: 0.5, y: 0.5 }, { x: 0.505, y: 0.5 }, canonicalSize, 14, 2.8)
+    ).toBe(true)
+    // Tiny micro-tap (<14pt even at 4x zoom) is still rejected.
+    expect(
+      isSignificantAnnotationArrow(
+        { x: 0.5, y: 0.5 },
+        { x: 0.501, y: 0.501 },
+        canonicalSize,
+        14,
+        2.8
+      )
+    ).toBe(false)
+  })
+
+  it('crops big 2400x2400 canvas exports tightly around stroke bounds with 28pt padding and <= 2000px cap', () => {
+    // Stroke drawn slightly right of center on the 2400x2400 canvas: x=1100..1450, y=1050..1300
+    const compact = drawingExportBounds({ x: 1100, y: 1050, width: 350, height: 250 }, 2)
+    expect(compact.cropRect).toEqual({
+      x: 1072,
+      y: 1022,
+      width: 406,
+      height: 306
+    })
+    expect(compact.pixelSize).toEqual({ width: 812, height: 612 })
+
+    // Large drawing spanning 1800x1200pt is still capped at <= 2000px on its longest edge.
+    const large = drawingExportBounds({ x: 300, y: 600, width: 1800, height: 1200 }, 2)
+    expect(large.pixelSize.width).toBeLessThanOrEqual(2000)
+    expect(large.pixelSize.height).toBeLessThanOrEqual(2000)
+    expect(large.pixelSize.width).toBe(2000)
+  })
+
+  it('centers initial 2400x2400 viewport and provides overscroll insets for edge drawing', () => {
+    const viewport = { width: 1133, height: 680 }
+    const clearance = 108
+    const insets = drawingOverscrollInsets(viewport, clearance, 1)
+    expect(insets.left).toBeGreaterThanOrEqual(200)
+    expect(insets.right).toBeGreaterThanOrEqual(200)
+    expect(insets.top).toBeGreaterThanOrEqual(180)
+    expect(insets.bottom).toBeGreaterThanOrEqual(240)
+
+    const center = {
+      x: DRAWING_CANVAS_LOGICAL_SIZE.width * 0.5,
+      y: DRAWING_CANVAS_LOGICAL_SIZE.height * 0.5
+    }
+    const offset = drawingCenteredOffset(center, viewport, clearance, insets, 1)
+    // Logical center (1200, 1200) projects to screen horizontal center and unobstructed vertical center.
+    expect(center.x - offset.x).toBeCloseTo(viewport.width * 0.5, 5)
+    expect(center.y - offset.y).toBeCloseTo((viewport.height - clearance) * 0.5, 5)
+  })
+
+  it('supports 0.75x-6.0x annotation zoom with overscroll allowing bottom-right corner to reach screen center', () => {
+    const canonical = annotationCanonicalSize({ width: 1600, height: 1000 })
+    const viewport = { width: 1133, height: 650 }
+    const safeTop = 16
+    const safeBottom = 108
+    const fitBounds = {
+      x: 16,
+      y: safeTop,
+      width: viewport.width - 32,
+      height: viewport.height - safeTop - safeBottom
+    }
+    const fitted = annotationAspectFitRect(canonical, fitBounds)
+    const fitScale = fitted.width / canonical.width
+    const range = annotationZoomRange(fitScale)
+    expect(range.minZoom).toBeCloseTo(fitScale * 0.75, 6)
+    expect(range.maxZoom).toBeCloseTo(fitScale * 6, 6)
+
+    const insets = annotationOverscrollInsets(viewport, safeTop, safeBottom)
+    const centeredAtFit = annotationCenteredOffset(canonical, fitScale, fitBounds)
+    const scaledFitW = canonical.width * fitScale
+    const scaledFitH = canonical.height * fitScale
+    expect(centeredAtFit.x).toBeGreaterThanOrEqual(-insets.left)
+    expect(centeredAtFit.x).toBeLessThanOrEqual(scaledFitW - viewport.width + insets.right)
+    expect(centeredAtFit.y).toBeGreaterThanOrEqual(-insets.top)
+    expect(centeredAtFit.y).toBeLessThanOrEqual(scaledFitH - viewport.height + insets.bottom)
+
+    // At 2.5x zoom, bottom-right corner (scaledW, scaledH) can scroll to the visible center above PKToolPicker.
+    const zoom25 = fitScale * 2.5
+    const scaledW = canonical.width * zoom25
+    const scaledH = canonical.height * zoom25
+    const visibleCenterY = (viewport.height - safeBottom) * 0.5
+    const neededOffsetX = scaledW - viewport.width * 0.5
+    const neededOffsetY = scaledH - visibleCenterY
+    const maxOffsetX = scaledW - viewport.width + insets.right
+    const maxOffsetY = scaledH - viewport.height + insets.bottom
+    expect(neededOffsetX).toBeLessThanOrEqual(maxOffsetX + 1e-6)
+    expect(neededOffsetY).toBeLessThanOrEqual(maxOffsetY + 1e-6)
+
+    // Overlay contentScaleFactor scales crisply up to 3x relative zoom (capped at 6).
+    expect(annotationOverlayContentScaleFactor(2, fitScale, fitScale)).toBeCloseTo(2, 5)
+    expect(annotationOverlayContentScaleFactor(2, fitScale * 2.5, fitScale)).toBeCloseTo(5, 5)
+    expect(annotationOverlayContentScaleFactor(2, fitScale * 6, fitScale)).toBeCloseTo(6, 5)
   })
 })

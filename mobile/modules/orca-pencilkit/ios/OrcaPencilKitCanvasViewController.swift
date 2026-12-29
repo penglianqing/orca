@@ -8,6 +8,7 @@ struct OrcaPencilKitCanvasCopy {
   let undoLabel: String
   let redoLabel: String
   let clearLabel: String
+  let resetViewLabel: String
 
   static func resolved(
     title: String?,
@@ -15,16 +16,28 @@ struct OrcaPencilKitCanvasCopy {
     doneLabel: String?,
     undoLabel: String?,
     redoLabel: String?,
-    clearLabel: String?
+    clearLabel: String?,
+    resetViewLabel: String?
   ) -> OrcaPencilKitCanvasCopy {
-    let prefersChinese = Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") == true
+    let preferred = Locale.preferredLanguages.first?.lowercased() ?? "en"
+    let isTraditionalChinese =
+      preferred.hasPrefix("zh-hant") || preferred.contains("-tw") || preferred.contains("-hk") || preferred.contains("-mo")
+    let isChinese = preferred.hasPrefix("zh")
+
+    func localized(_ en: String, _ zh: String, _ zhHant: String) -> String {
+      if isTraditionalChinese { return zhHant }
+      if isChinese { return zh }
+      return en
+    }
+
     return OrcaPencilKitCanvasCopy(
-      title: nonEmpty(title) ?? (prefersChinese ? "创建手绘" : "Create Drawing"),
-      cancelLabel: nonEmpty(cancelLabel) ?? (prefersChinese ? "取消" : "Cancel"),
-      doneLabel: nonEmpty(doneLabel) ?? (prefersChinese ? "完成" : "Done"),
-      undoLabel: nonEmpty(undoLabel) ?? (prefersChinese ? "撤销" : "Undo"),
-      redoLabel: nonEmpty(redoLabel) ?? (prefersChinese ? "重做" : "Redo"),
-      clearLabel: nonEmpty(clearLabel) ?? (prefersChinese ? "清空" : "Clear")
+      title: nonEmpty(title) ?? localized("Create Drawing", "创建手绘", "建立手繪"),
+      cancelLabel: nonEmpty(cancelLabel) ?? localized("Cancel", "取消", "取消"),
+      doneLabel: nonEmpty(doneLabel) ?? localized("Done", "完成", "完成"),
+      undoLabel: nonEmpty(undoLabel) ?? localized("Undo", "撤销", "還原"),
+      redoLabel: nonEmpty(redoLabel) ?? localized("Redo", "重做", "重做"),
+      clearLabel: nonEmpty(clearLabel) ?? localized("Clear", "清空", "清除"),
+      resetViewLabel: nonEmpty(resetViewLabel) ?? localized("Reset View", "复原视图", "重設檢視")
     )
   }
 
@@ -43,10 +56,15 @@ enum OrcaPencilKitCanvasOutcome {
 }
 
 final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver {
+  static let logicalCanvasSize = CGSize(width: 2400, height: 2400)
+  static let minZoomScale: CGFloat = 0.5
+  static let maxZoomScale: CGFloat = 4.0
+
   private let copy: OrcaPencilKitCanvasCopy
   private var completion: ((OrcaPencilKitCanvasOutcome) -> Void)?
 
   private let canvasView = PKCanvasView()
+  private let paperBackgroundView = UIView()
   private let toolPicker = PKToolPicker()
 
   private lazy var cancelButton = UIBarButtonItem(
@@ -67,6 +85,12 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     target: self,
     action: #selector(handleClear)
   )
+  private lazy var resetViewButton = UIBarButtonItem(
+    image: UIImage(systemName: "viewfinder"),
+    style: .plain,
+    target: self,
+    action: #selector(handleResetView)
+  )
   private lazy var undoButton = UIBarButtonItem(
     image: UIImage(systemName: "arrow.uturn.backward"),
     style: .plain,
@@ -81,6 +105,8 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
   )
 
   private var undoObservers: [NSObjectProtocol] = []
+  private var hasCenteredInitialViewport = false
+  private var lastCanvasBoundsSize: CGSize = .zero
   private var isDismissing = false
   private var isExporting = false
   private var pendingOutcome: OrcaPencilKitCanvasOutcome?
@@ -108,7 +134,7 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = .systemBackground
+    view.backgroundColor = .secondarySystemBackground
     isModalInPresentation = true
     navigationController?.isModalInPresentation = true
 
@@ -118,8 +144,14 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     updateToolbarState()
   }
 
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    syncCanvasViewportLayout()
+  }
+
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    syncCanvasViewportLayout()
     if !isDismissing {
       presentToolPicker()
       updateToolbarState()
@@ -146,8 +178,12 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     with coordinator: UIViewControllerTransitionCoordinator
   ) {
     super.viewWillTransition(to: size, with: coordinator)
-    coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+    coordinator.animate(alongsideTransition: { [weak self] _ in
+      self?.view.setNeedsLayout()
+      self?.view.layoutIfNeeded()
+    }) { [weak self] _ in
       guard let self, !self.isDismissing else { return }
+      self.syncCanvasViewportLayout()
       self.presentToolPicker()
     }
   }
@@ -159,30 +195,47 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     navigationItem.largeTitleDisplayMode = .never
     navigationItem.leftBarButtonItem = cancelButton
 
-    clearButton.accessibilityLabel = copy.clearLabel
-    undoButton.accessibilityLabel = copy.undoLabel
-    redoButton.accessibilityLabel = copy.redoLabel
-    doneButton.accessibilityLabel = copy.doneLabel
     cancelButton.accessibilityLabel = copy.cancelLabel
+    cancelButton.accessibilityIdentifier = "orca-canvas-cancel"
+    doneButton.accessibilityLabel = copy.doneLabel
+    doneButton.accessibilityIdentifier = "orca-canvas-done"
+    clearButton.accessibilityLabel = copy.clearLabel
+    clearButton.accessibilityIdentifier = "orca-canvas-clear"
+    resetViewButton.accessibilityLabel = copy.resetViewLabel
+    resetViewButton.accessibilityIdentifier = "orca-canvas-reset-view"
+    undoButton.accessibilityLabel = copy.undoLabel
+    undoButton.accessibilityIdentifier = "orca-canvas-undo"
+    redoButton.accessibilityLabel = copy.redoLabel
+    redoButton.accessibilityIdentifier = "orca-canvas-redo"
 
-    navigationItem.rightBarButtonItems = [doneButton, clearButton, redoButton, undoButton]
+    navigationItem.rightBarButtonItems = [doneButton, clearButton, resetViewButton, redoButton, undoButton]
   }
 
   private func configureCanvasView() {
     canvasView.translatesAutoresizingMaskIntoConstraints = false
     canvasView.delegate = self
-    // Allow Apple Pencil, finger touch, and iPad Simulator mouse drag to draw seamlessly.
+    // Allow Apple Pencil, single-finger touch, and Simulator drag to draw while two-finger gestures zoom/pan.
     canvasView.drawingPolicy = .anyInput
-    canvasView.backgroundColor = .systemBackground
-    canvasView.isOpaque = true
-    canvasView.isScrollEnabled = false
-    canvasView.bounces = false
-    canvasView.minimumZoomScale = 1.0
-    canvasView.maximumZoomScale = 1.0
+    canvasView.backgroundColor = .clear
+    canvasView.isOpaque = false
+    canvasView.isScrollEnabled = true
+    canvasView.bounces = true
+    canvasView.bouncesZoom = true
+    canvasView.minimumZoomScale = Self.minZoomScale
+    canvasView.maximumZoomScale = Self.maxZoomScale
+    canvasView.contentSize = Self.logicalCanvasSize
     canvasView.showsHorizontalScrollIndicator = false
     canvasView.showsVerticalScrollIndicator = false
     canvasView.contentInsetAdjustmentBehavior = .never
+    canvasView.panGestureRecognizer.minimumNumberOfTouches = 2
     canvasView.accessibilityIdentifier = "orca-pencilkit-canvas"
+
+    paperBackgroundView.backgroundColor = .systemBackground
+    paperBackgroundView.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+    paperBackgroundView.layer.borderWidth = 0.5
+    paperBackgroundView.isUserInteractionEnabled = false
+    paperBackgroundView.frame = CGRect(origin: .zero, size: Self.logicalCanvasSize)
+    canvasView.insertSubview(paperBackgroundView, at: 0)
 
     view.addSubview(canvasView)
     NSLayoutConstraint.activate([
@@ -233,6 +286,108 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     }
   }
 
+  // MARK: - Big Canvas Viewport & Overscroll Layout
+
+  private var toolPickerBottomClearance: CGFloat {
+    let obscured = toolPicker.frameObscured(in: canvasView)
+    let obscuredHeight = obscured.isNull ? 0 : max(0, canvasView.bounds.maxY - obscured.minY)
+    return max(136, obscuredHeight + 16)
+  }
+
+  private func updatePaperFrame() {
+    let scale = max(canvasView.zoomScale, Self.minZoomScale)
+    let targetFrame = CGRect(
+      origin: .zero,
+      size: CGSize(
+        width: Self.logicalCanvasSize.width * scale,
+        height: Self.logicalCanvasSize.height * scale
+      )
+    )
+    if paperBackgroundView.frame != targetFrame {
+      paperBackgroundView.frame = targetFrame
+    }
+    paperBackgroundView.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+    if canvasView.subviews.first !== paperBackgroundView {
+      canvasView.sendSubviewToBack(paperBackgroundView)
+    }
+  }
+
+  private func updateCanvasInsets() {
+    let viewport = canvasView.bounds.size
+    guard viewport.width > 1, viewport.height > 1 else { return }
+
+    let scale = max(canvasView.zoomScale, Self.minZoomScale)
+    let scaledW = Self.logicalCanvasSize.width * scale
+    let scaledH = Self.logicalCanvasSize.height * scale
+    let clearance = toolPickerBottomClearance
+    let visibleH = max(1, viewport.height - clearance)
+
+    let horizontalInset = max(200, (viewport.width - scaledW) * 0.5)
+    let topInset = max(180, (visibleH - scaledH) * 0.5)
+    let bottomInset = max(240, clearance + 160, (viewport.height - scaledH) * 0.5)
+
+    let targetInsets = UIEdgeInsets(
+      top: topInset,
+      left: horizontalInset,
+      bottom: bottomInset,
+      right: horizontalInset
+    )
+    if abs(canvasView.contentInset.top - targetInsets.top) > 0.5 ||
+      abs(canvasView.contentInset.left - targetInsets.left) > 0.5 ||
+      abs(canvasView.contentInset.bottom - targetInsets.bottom) > 0.5 ||
+      abs(canvasView.contentInset.right - targetInsets.right) > 0.5
+    {
+      canvasView.contentInset = targetInsets
+    }
+  }
+
+  private func centeredContentOffset(around logicalPoint: CGPoint, zoomScale: CGFloat) -> CGPoint {
+    let viewport = canvasView.bounds.size
+    let visibleH = max(1, viewport.height - toolPickerBottomClearance)
+    let rawX = logicalPoint.x * zoomScale - viewport.width * 0.5
+    let rawY = logicalPoint.y * zoomScale - visibleH * 0.5
+
+    let scaledW = Self.logicalCanvasSize.width * zoomScale
+    let scaledH = Self.logicalCanvasSize.height * zoomScale
+    let minX = -canvasView.contentInset.left
+    let maxX = max(minX, scaledW - viewport.width + canvasView.contentInset.right)
+    let minY = -canvasView.contentInset.top
+    let maxY = max(minY, scaledH - viewport.height + canvasView.contentInset.bottom)
+
+    return CGPoint(
+      x: min(max(rawX, minX), maxX),
+      y: min(max(rawY, minY), maxY)
+    )
+  }
+
+  private func syncCanvasViewportLayout() {
+    let viewport = canvasView.bounds.size
+    guard viewport.width > 1, viewport.height > 1 else { return }
+
+    if !hasCenteredInitialViewport {
+      hasCenteredInitialViewport = true
+      lastCanvasBoundsSize = viewport
+      canvasView.zoomScale = 1.0
+      canvasView.contentSize = Self.logicalCanvasSize
+      updatePaperFrame()
+      updateCanvasInsets()
+      let centerPoint = CGPoint(
+        x: Self.logicalCanvasSize.width * 0.5,
+        y: Self.logicalCanvasSize.height * 0.5
+      )
+      canvasView.contentOffset = centeredContentOffset(around: centerPoint, zoomScale: 1.0)
+      return
+    }
+
+    if abs(viewport.width - lastCanvasBoundsSize.width) > 0.5 ||
+      abs(viewport.height - lastCanvasBoundsSize.height) > 0.5
+    {
+      lastCanvasBoundsSize = viewport
+      updatePaperFrame()
+      updateCanvasInsets()
+    }
+  }
+
   // MARK: - State
 
   private var hasDrawableContent: Bool {
@@ -248,6 +403,7 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     let hasContent = hasDrawableContent
     doneButton.isEnabled = hasContent && !isExporting
     clearButton.isEnabled = hasContent && !isExporting
+    resetViewButton.isEnabled = !isExporting
     undoButton.isEnabled = (canvasView.undoManager?.canUndo ?? false) && !isExporting
     redoButton.isEnabled = (canvasView.undoManager?.canRedo ?? false) && !isExporting
   }
@@ -269,13 +425,52 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     callback(outcome)
   }
 
-  // MARK: - PKCanvasViewDelegate
+  // MARK: - PKCanvasViewDelegate & UIScrollViewDelegate & PKToolPickerObserver
 
   func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
     updateToolbarState()
   }
 
+  func scrollViewDidZoom(_ scrollView: UIScrollView) {
+    guard scrollView === canvasView else { return }
+    updatePaperFrame()
+    updateCanvasInsets()
+  }
+
+  func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) {
+    updateCanvasInsets()
+  }
+
   // MARK: - Actions
+
+  @objc private func handleResetView() {
+    guard !isExporting else { return }
+    let focusPoint: CGPoint
+    if hasDrawableContent {
+      let bounds = canvasView.drawing.bounds.standardized
+      focusPoint = CGPoint(
+        x: min(max(bounds.midX, 0), Self.logicalCanvasSize.width),
+        y: min(max(bounds.midY, 0), Self.logicalCanvasSize.height)
+      )
+    } else {
+      focusPoint = CGPoint(
+        x: Self.logicalCanvasSize.width * 0.5,
+        y: Self.logicalCanvasSize.height * 0.5
+      )
+    }
+
+    UIView.animate(
+      withDuration: 0.25,
+      delay: 0,
+      options: [.curveEaseInOut, .beginFromCurrentState]
+    ) { [weak self] in
+      guard let self else { return }
+      self.canvasView.zoomScale = 1.0
+      self.updatePaperFrame()
+      self.updateCanvasInsets()
+      self.canvasView.contentOffset = self.centeredContentOffset(around: focusPoint, zoomScale: 1.0)
+    }
+  }
 
   @objc private func handleUndo() {
     canvasView.undoManager?.undo()
@@ -314,13 +509,12 @@ final class OrcaPencilKitCanvasViewController: UIViewController, PKCanvasViewDel
     updateToolbarState()
 
     let displayScale = view.window?.screen.scale ?? traitCollection.displayScale
-    let backgroundColor = canvasView.backgroundColor ?? .systemBackground
     let outcome: OrcaPencilKitCanvasOutcome
     do {
       let exported = try OrcaPencilKitExporter.export(
         drawing: canvasView.drawing,
         traitCollection: traitCollection,
-        backgroundColor: backgroundColor,
+        backgroundColor: .systemBackground,
         displayScale: displayScale
       )
       outcome = .exported(exported)

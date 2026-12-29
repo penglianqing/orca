@@ -13,6 +13,10 @@ import {
   updateMobileNativeChatDraftInputs
 } from '../drafts/mobile-native-chat-draft-inputs'
 
+vi.mock('react-native', () => ({
+  Platform: { OS: 'ios', select: (spec: Record<string, unknown>) => spec.ios ?? spec.default }
+}))
+
 vi.mock('../drafts/mobile-native-chat-draft-persistence', () => ({
   saveMobileNativeChatDraft: vi.fn()
 }))

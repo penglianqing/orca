@@ -7,6 +7,7 @@ export type OrcaPencilKitCanvasOptions = {
   readonly undoLabel?: string
   readonly redoLabel?: string
   readonly clearLabel?: string
+  readonly resetViewLabel?: string
 }
 
 export type OrcaPencilKitDrawingResult = {

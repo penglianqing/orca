@@ -8,6 +8,7 @@ struct OrcaPencilKitAnnotateCopy {
   let undoLabel: String
   let redoLabel: String
   let clearLabel: String
+  let resetViewLabel: String
   let penLabel: String
   let arrowLabel: String
   let textLabel: String
@@ -21,6 +22,7 @@ struct OrcaPencilKitAnnotateCopy {
     undoLabel: String?,
     redoLabel: String?,
     clearLabel: String?,
+    resetViewLabel: String?,
     penLabel: String?,
     arrowLabel: String?,
     textLabel: String?,
@@ -45,6 +47,7 @@ struct OrcaPencilKitAnnotateCopy {
       undoLabel: nonEmpty(undoLabel) ?? localized("Undo", "撤销", "還原"),
       redoLabel: nonEmpty(redoLabel) ?? localized("Redo", "重做", "重做"),
       clearLabel: nonEmpty(clearLabel) ?? localized("Clear", "清空", "清除"),
+      resetViewLabel: nonEmpty(resetViewLabel) ?? localized("Reset View", "复原视图", "重設檢視"),
       penLabel: nonEmpty(penLabel) ?? localized("Pen", "画笔", "畫筆"),
       arrowLabel: nonEmpty(arrowLabel) ?? localized("Arrow", "箭头", "箭頭"),
       textLabel: nonEmpty(textLabel) ?? localized("Text", "文字", "文字"),
@@ -103,6 +106,82 @@ private final class OrcaAnnotationOverlayView: UIView {
 }
 
 final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewDelegate, PKToolPickerObserver {
+  private static let minZoomMultiplier: CGFloat = 0.75
+  private static let maxZoomMultiplier: CGFloat = 6.0
+  /// High-contrast bright red (#FF3B30) matching annotation arrows and text pills so strokes
+  /// stand out immediately on both dark and light screenshots without requiring color picking.
+  private static let defaultPenColor = UIColor(
+    red: 1.0,
+    green: 59.0 / 255.0,
+    blue: 48.0 / 255.0,
+    alpha: 1.0
+  )
+  private static let defaultPenWidth: CGFloat = 6.0
+
+  private static func makeDefaultPenTool() -> PKInkingTool {
+    PKInkingTool(.pen, color: defaultPenColor, width: defaultPenWidth)
+  }
+
+  private static func makeAnnotateToolPicker() -> PKToolPicker {
+    if #available(iOS 26.0, *) {
+      var replacedPen = false
+      var items: [PKToolPickerItem] = PKToolPicker.defaultToolItems.map { item in
+        if !replacedPen,
+          let inking = item as? PKToolPickerInkingItem,
+          inking.inkingTool.inkType == .pen
+        {
+          replacedPen = true
+          return PKToolPickerInkingItem(
+            type: .pen,
+            color: defaultPenColor,
+            width: defaultPenWidth,
+            identifier: item.identifier
+          )
+        }
+        return item
+      }
+      if !replacedPen {
+        items.insert(
+          PKToolPickerInkingItem(type: .pen, color: defaultPenColor, width: defaultPenWidth),
+          at: 0
+        )
+      }
+      let picker = PKToolPicker(toolItems: items)
+      picker.stateAutosaveName = nil
+      picker.colorUserInterfaceStyle = .light
+      if let redPenItem = items.first(where: {
+        ($0 as? PKToolPickerInkingItem)?.inkingTool.inkType == .pen
+      }) {
+        picker.selectedToolItem = redPenItem
+      }
+      return picker
+    } else if #available(iOS 18.0, *) {
+      let redPen = PKToolPickerInkingItem(
+        type: .pen,
+        color: defaultPenColor,
+        width: defaultPenWidth
+      )
+      let items: [PKToolPickerItem] = [
+        redPen,
+        PKToolPickerInkingItem(type: .marker, color: UIColor.systemYellow.withAlphaComponent(0.75)),
+        PKToolPickerInkingItem(type: .pencil, color: defaultPenColor),
+        PKToolPickerEraserItem(type: .vector),
+        PKToolPickerLassoItem(),
+        PKToolPickerRulerItem(),
+      ]
+      let picker = PKToolPicker(toolItems: items)
+      picker.stateAutosaveName = nil
+      picker.colorUserInterfaceStyle = .light
+      picker.selectedToolItem = redPen
+      return picker
+    } else {
+      let picker = PKToolPicker()
+      picker.colorUserInterfaceStyle = .light
+      picker.selectedTool = makeDefaultPenTool()
+      return picker
+    }
+  }
+
   private let baseImage: UIImage
   private let canonicalSize: CGSize
   private let copy: OrcaPencilKitAnnotateCopy
@@ -119,10 +198,12 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
   }()
 
   private let stageContainerView = UIView()
+  private let stageScrollView = UIScrollView()
+  private let zoomContainerView = UIView()
   private let imageView = UIImageView()
   private let canvasView = PKCanvasView()
   private let overlayView = OrcaAnnotationOverlayView()
-  private let toolPicker = PKToolPicker()
+  private let toolPicker: PKToolPicker = OrcaPencilKitAnnotateViewController.makeAnnotateToolPicker()
 
   private lazy var cancelButton = UIBarButtonItem(
     title: copy.cancelLabel,
@@ -141,6 +222,12 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     style: .plain,
     target: self,
     action: #selector(handleClear)
+  )
+  private lazy var resetViewButton = UIBarButtonItem(
+    image: UIImage(systemName: "viewfinder"),
+    style: .plain,
+    target: self,
+    action: #selector(handleResetView)
   )
   private lazy var undoButton = UIBarButtonItem(
     image: UIImage(systemName: "arrow.uturn.backward"),
@@ -162,7 +249,12 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
   private var undoStack: [OrcaAnnotationSnapshot] = []
   private var redoStack: [OrcaAnnotationSnapshot] = []
 
-  private var currentImageRect: CGRect = .zero
+  private var hasCompletedInitialLayout = false
+  private var currentFitScale: CGFloat = 1.0
+  private var currentFitBounds: CGRect = .zero
+  private var lastStageViewportSize: CGSize = .zero
+  private var lastStageBottomClearance: CGFloat = 0
+
   private var isSynchronizingCanvas = false
   private var isDismissing = false
   private var isExporting = false
@@ -275,12 +367,14 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     doneButton.accessibilityIdentifier = "orca-annotate-done"
     clearButton.accessibilityLabel = copy.clearLabel
     clearButton.accessibilityIdentifier = "orca-annotate-clear"
+    resetViewButton.accessibilityLabel = copy.resetViewLabel
+    resetViewButton.accessibilityIdentifier = "orca-annotate-reset-view"
     undoButton.accessibilityLabel = copy.undoLabel
     undoButton.accessibilityIdentifier = "orca-annotate-undo"
     redoButton.accessibilityLabel = copy.redoLabel
     redoButton.accessibilityIdentifier = "orca-annotate-redo"
 
-    navigationItem.rightBarButtonItems = [doneButton, clearButton, redoButton, undoButton]
+    navigationItem.rightBarButtonItems = [doneButton, clearButton, resetViewButton, redoButton, undoButton]
   }
 
   private func configureToolBar() {
@@ -322,20 +416,54 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
 
     NSLayoutConstraint.activate([
       stageContainerView.topAnchor.constraint(equalTo: toolBarContainer.bottomAnchor),
-      stageContainerView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-      stageContainerView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-      stageContainerView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+      stageContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      stageContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      stageContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
 
+    stageScrollView.translatesAutoresizingMaskIntoConstraints = false
+    stageScrollView.delegate = self
+    stageScrollView.backgroundColor = .clear
+    stageScrollView.isScrollEnabled = true
+    stageScrollView.bounces = true
+    stageScrollView.bouncesZoom = true
+    stageScrollView.delaysContentTouches = false
+    stageScrollView.canCancelContentTouches = false
+    stageScrollView.showsHorizontalScrollIndicator = false
+    stageScrollView.showsVerticalScrollIndicator = false
+    stageScrollView.contentInsetAdjustmentBehavior = .never
+    stageScrollView.panGestureRecognizer.minimumNumberOfTouches = 2
+    stageScrollView.accessibilityIdentifier = "orca-annotate-scroll"
+    stageContainerView.addSubview(stageScrollView)
+
+    NSLayoutConstraint.activate([
+      stageScrollView.topAnchor.constraint(equalTo: stageContainerView.topAnchor),
+      stageScrollView.leadingAnchor.constraint(equalTo: stageContainerView.leadingAnchor),
+      stageScrollView.trailingAnchor.constraint(equalTo: stageContainerView.trailingAnchor),
+      stageScrollView.bottomAnchor.constraint(equalTo: stageContainerView.bottomAnchor),
+    ])
+
+    // Single canonical-space zoom container ensures baseImage, PencilKit ink, arrows, and text
+    // stay 100% pixel-locked at any zoom level (0.75x-6.0x) and across rotations/Split View.
+    let canonicalBounds = CGRect(origin: .zero, size: canonicalSize)
+    zoomContainerView.frame = canonicalBounds
+    zoomContainerView.backgroundColor = .white
+    zoomContainerView.clipsToBounds = true
+    zoomContainerView.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+    zoomContainerView.layer.borderWidth = 0.5
+    zoomContainerView.accessibilityIdentifier = "orca-annotate-zoom-container"
+    stageScrollView.addSubview(zoomContainerView)
+    stageScrollView.contentSize = canonicalSize
+
+    imageView.frame = canonicalBounds
     imageView.image = baseImage
     imageView.contentMode = .scaleToFill
     imageView.backgroundColor = .white
-    imageView.layer.borderColor = UIColor.separator.cgColor
-    imageView.layer.borderWidth = 0.5
     imageView.isUserInteractionEnabled = false
     imageView.accessibilityIdentifier = "orca-annotate-image"
-    stageContainerView.addSubview(imageView)
+    zoomContainerView.addSubview(imageView)
 
+    canvasView.frame = canonicalBounds
     canvasView.delegate = self
     canvasView.drawingPolicy = .anyInput
     canvasView.backgroundColor = .clear
@@ -347,73 +475,178 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     canvasView.bounces = false
     canvasView.minimumZoomScale = 1.0
     canvasView.maximumZoomScale = 1.0
+    canvasView.contentSize = canonicalSize
+    canvasView.contentOffset = .zero
     canvasView.showsHorizontalScrollIndicator = false
     canvasView.showsVerticalScrollIndicator = false
     canvasView.contentInsetAdjustmentBehavior = .never
+    canvasView.panGestureRecognizer.isEnabled = false
+    canvasView.pinchGestureRecognizer?.isEnabled = false
     canvasView.accessibilityIdentifier = "orca-annotate-canvas"
-    stageContainerView.addSubview(canvasView)
+    zoomContainerView.addSubview(canvasView)
 
+    overlayView.frame = canonicalBounds
     overlayView.accessibilityIdentifier = "orca-annotate-overlay"
-    stageContainerView.addSubview(overlayView)
+    zoomContainerView.addSubview(overlayView)
 
     toolPicker.addObserver(canvasView)
     toolPicker.addObserver(self)
+    canvasView.tool = Self.makeDefaultPenTool()
   }
 
   private func configureOverlayGestures() {
     let pan = UIPanGestureRecognizer(target: self, action: #selector(handleOverlayPan(_:)))
+    pan.minimumNumberOfTouches = 1
     pan.maximumNumberOfTouches = 1
     overlayView.addGestureRecognizer(pan)
 
     let tap = UITapGestureRecognizer(target: self, action: #selector(handleOverlayTap(_:)))
+    tap.numberOfTouchesRequired = 1
     tap.require(toFail: pan)
     overlayView.addGestureRecognizer(tap)
   }
 
-  // MARK: - Image Coordinate Alignment
+  // MARK: - Unified Zoom & Overscroll Layout
 
-  /// Reserves clean clearance below the image for iPad's floating PKToolPicker so landscape and
-  /// portrait screenshots remain fully unobstructed and never jump when switching tool modes.
+  /// Reserves clean clearance below the screenshot for iPad's floating PKToolPicker so initial
+  /// presentation and Reset View stay unobstructed while zoomed panning can overscroll freely.
   private var stageBottomClearance: CGFloat {
     let obscured = toolPicker.frameObscured(in: stageContainerView)
     let obscuredHeight = obscured.isNull ? 0 : max(0, stageContainerView.bounds.maxY - obscured.minY)
-    return max(108, obscuredHeight + 16)
+    return max(136, obscuredHeight + 16)
+  }
+
+  private func overscrollInsets(
+    for viewportSize: CGSize,
+    safeTop: CGFloat,
+    safeBottom: CGFloat
+  ) -> UIEdgeInsets {
+    let visibleHeight = max(1, viewportSize.height - safeBottom)
+    let horizontalInset = viewportSize.width * 0.5
+    let topInset = max(visibleHeight * 0.45, safeTop)
+    let bottomInset = max(viewportSize.height - visibleHeight * 0.5, safeBottom + 60)
+    return UIEdgeInsets(
+      top: topInset,
+      left: horizontalInset,
+      bottom: bottomInset,
+      right: horizontalInset
+    )
+  }
+
+  private func centeredContentOffset(forZoomScale zoomScale: CGFloat, in fitBounds: CGRect) -> CGPoint {
+    let scaledW = canonicalSize.width * zoomScale
+    let scaledH = canonicalSize.height * zoomScale
+    return CGPoint(
+      x: scaledW * 0.5 - fitBounds.midX,
+      y: scaledH * 0.5 - fitBounds.midY
+    )
+  }
+
+  private func clampedContentOffset(_ offset: CGPoint, forZoomScale zoomScale: CGFloat) -> CGPoint {
+    let viewport = stageScrollView.bounds.size
+    let scaledW = canonicalSize.width * zoomScale
+    let scaledH = canonicalSize.height * zoomScale
+    let minX = -stageScrollView.contentInset.left
+    let maxX = max(minX, scaledW - viewport.width + stageScrollView.contentInset.right)
+    let minY = -stageScrollView.contentInset.top
+    let maxY = max(minY, scaledH - viewport.height + stageScrollView.contentInset.bottom)
+    return CGPoint(
+      x: min(max(offset.x, minX), maxX),
+      y: min(max(offset.y, minY), maxY)
+    )
+  }
+
+  private func refreshOverlayScaleFactor() {
+    let screenScale = view.window?.screen.scale ?? max(traitCollection.displayScale, 2.0)
+    let relativeZoom = currentFitScale > 0 ? stageScrollView.zoomScale / currentFitScale : 1.0
+    let targetScale = min(screenScale * min(max(relativeZoom, 1.0), 3.0), 6.0)
+    if abs(overlayView.contentScaleFactor - targetScale) > 0.05 {
+      overlayView.contentScaleFactor = targetScale
+      overlayView.layer.contentsScale = targetScale
+      overlayView.setNeedsDisplay()
+    }
   }
 
   private func syncImageStageLayout() {
-    let bounds = stageContainerView.bounds
-    let insetBounds = CGRect(
-      x: bounds.minX + 16,
-      y: bounds.minY + 16,
-      width: max(0, bounds.width - 32),
-      height: max(0, bounds.height - 16 - stageBottomClearance)
+    let viewportSize = stageScrollView.bounds.size
+    guard viewportSize.width > 1, viewportSize.height > 1 else { return }
+
+    let bottomClearance = max(stageBottomClearance, view.safeAreaInsets.bottom + 16)
+    let sizeChanged =
+      abs(viewportSize.width - lastStageViewportSize.width) > 0.5 ||
+      abs(viewportSize.height - lastStageViewportSize.height) > 0.5 ||
+      abs(bottomClearance - lastStageBottomClearance) > 0.5
+    guard !hasCompletedInitialLayout || sizeChanged else { return }
+
+    let safeLeft = max(16, view.safeAreaInsets.left + 16)
+    let safeRight = max(16, view.safeAreaInsets.right + 16)
+    let safeTop: CGFloat = 16
+    let fitBounds = CGRect(
+      x: safeLeft,
+      y: safeTop,
+      width: max(1, viewportSize.width - safeLeft - safeRight),
+      height: max(1, viewportSize.height - safeTop - bottomClearance)
     )
-    let nextRect = OrcaAnnotationGeometry.aspectFitRect(for: baseImage.size, in: insetBounds)
-    guard nextRect.width > 1, nextRect.height > 1 else { return }
+    let fittedRect = OrcaAnnotationGeometry.aspectFitRect(for: canonicalSize, in: fitBounds)
+    guard fittedRect.width > 1, fittedRect.height > 1 else { return }
+    let nextFitScale = fittedRect.width / canonicalSize.width
 
-    let changed =
-      abs(nextRect.origin.x - currentImageRect.origin.x) > 0.25 ||
-      abs(nextRect.origin.y - currentImageRect.origin.y) > 0.25 ||
-      abs(nextRect.width - currentImageRect.width) > 0.25 ||
-      abs(nextRect.height - currentImageRect.height) > 0.25
-    guard changed else { return }
+    let previousZoom = stageScrollView.zoomScale
+    let previousFitScale = currentFitScale
+    let previousFitBounds = currentFitBounds
+    let relativeZoom = (hasCompletedInitialLayout && previousFitScale > 0)
+      ? previousZoom / previousFitScale
+      : 1.0
 
-    currentImageRect = nextRect
-    imageView.frame = nextRect
-    overlayView.frame = nextRect
+    let focusCanonical: CGPoint
+    if hasCompletedInitialLayout, previousZoom > 0 {
+      focusCanonical = CGPoint(
+        x: (stageScrollView.contentOffset.x + previousFitBounds.midX) / previousZoom,
+        y: (stageScrollView.contentOffset.y + previousFitBounds.midY) / previousZoom
+      )
+    } else {
+      focusCanonical = CGPoint(x: canonicalSize.width * 0.5, y: canonicalSize.height * 0.5)
+    }
 
-    // Bind PKCanvasView to fixed canonical image bounds scaled directly onto imageRect.
-    // This keeps PencilKit strokes natively in canonical image coordinates with zero
-    // stroke-UUID cache staleness or drift across rotations and Split View resizes.
-    let scale = nextRect.width / canonicalSize.width
-    canvasView.transform = .identity
-    canvasView.bounds = CGRect(origin: .zero, size: canonicalSize)
-    canvasView.center = CGPoint(x: nextRect.midX, y: nextRect.midY)
-    canvasView.contentSize = canonicalSize
-    canvasView.contentOffset = .zero
-    canvasView.transform = CGAffineTransform(scaleX: scale, y: scale)
+    lastStageViewportSize = viewportSize
+    lastStageBottomClearance = bottomClearance
+    currentFitScale = nextFitScale
+    currentFitBounds = fitBounds
 
-    overlayView.setNeedsDisplay()
+    let minZoom = nextFitScale * Self.minZoomMultiplier
+    let maxZoom = nextFitScale * Self.maxZoomMultiplier
+    stageScrollView.minimumZoomScale = minZoom
+    stageScrollView.maximumZoomScale = maxZoom
+    stageScrollView.contentInset = overscrollInsets(
+      for: viewportSize,
+      safeTop: safeTop,
+      safeBottom: bottomClearance
+    )
+
+    let targetZoom: CGFloat
+    if !hasCompletedInitialLayout {
+      hasCompletedInitialLayout = true
+      targetZoom = nextFitScale
+    } else {
+      targetZoom = min(max(nextFitScale * relativeZoom, minZoom), maxZoom)
+    }
+
+    if abs(stageScrollView.zoomScale - targetZoom) > 0.0005 {
+      stageScrollView.zoomScale = targetZoom
+    }
+
+    if abs(relativeZoom - 1.0) < 0.02 {
+      stageScrollView.contentOffset = centeredContentOffset(forZoomScale: targetZoom, in: fitBounds)
+    } else {
+      let preserved = CGPoint(
+        x: focusCanonical.x * targetZoom - fitBounds.midX,
+        y: focusCanonical.y * targetZoom - fitBounds.midY
+      )
+      stageScrollView.contentOffset = clampedContentOffset(preserved, forZoomScale: targetZoom)
+    }
+
+    zoomContainerView.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+    refreshOverlayScaleFactor()
   }
 
   private func syncCanvasFromCanonicalDrawing() {
@@ -496,6 +729,7 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     let hasContent = hasAnnotations
     doneButton.isEnabled = hasContent && !isExporting
     clearButton.isEnabled = hasContent && !isExporting
+    resetViewButton.isEnabled = !isExporting
     undoButton.isEnabled = !undoStack.isEmpty && !isExporting
     redoButton.isEnabled = !redoStack.isEmpty && !isExporting
   }
@@ -508,7 +742,20 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     callback(outcome)
   }
 
-  // MARK: - PKCanvasViewDelegate & PKToolPickerObserver
+  // MARK: - UIScrollViewDelegate & PKCanvasViewDelegate & PKToolPickerObserver
+
+  func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+    scrollView === stageScrollView ? zoomContainerView : nil
+  }
+
+  func scrollViewDidEndZooming(
+    _ scrollView: UIScrollView,
+    with view: UIView?,
+    atScale scale: CGFloat
+  ) {
+    guard scrollView === stageScrollView else { return }
+    refreshOverlayScaleFactor()
+  }
 
   func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) {
     syncImageStageLayout()
@@ -550,7 +797,8 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
         if OrcaAnnotationGeometry.isSignificantArrow(
           start: start,
           end: normalized,
-          in: overlayView.bounds.size
+          in: overlayView.bounds.size,
+          zoomScale: stageScrollView.zoomScale
         ) {
           pushUndoSnapshot(currentSnapshot())
           arrows.append(OrcaAnnotationArrow(start: start, end: normalized))
@@ -570,7 +818,8 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
         if let hitIndex = OrcaAnnotationRenderer.hitTestText(
           at: location,
           texts: texts,
-          in: overlayView.bounds.size
+          in: overlayView.bounds.size,
+          zoomScale: stageScrollView.zoomScale
         ) {
           draggingTextIndex = hitIndex
           draggingTextInitialSnapshot = currentSnapshot()
@@ -608,7 +857,8 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
     if let existingIndex = OrcaAnnotationRenderer.hitTestText(
       at: location,
       texts: texts,
-      in: overlayView.bounds.size
+      in: overlayView.bounds.size,
+      zoomScale: stageScrollView.zoomScale
     ) {
       presentTextInputAlert(
         initialText: texts[existingIndex].text,
@@ -668,6 +918,23 @@ final class OrcaPencilKitAnnotateViewController: UIViewController, PKCanvasViewD
   }
 
   // MARK: - Actions
+
+  @objc private func handleResetView() {
+    guard !isExporting, currentFitScale > 0 else { return }
+    let targetZoom = currentFitScale
+    let targetOffset = centeredContentOffset(forZoomScale: targetZoom, in: currentFitBounds)
+    UIView.animate(
+      withDuration: 0.25,
+      delay: 0,
+      options: [.curveEaseInOut, .beginFromCurrentState]
+    ) { [weak self] in
+      guard let self else { return }
+      self.stageScrollView.zoomScale = targetZoom
+      self.stageScrollView.contentOffset = targetOffset
+    } completion: { [weak self] _ in
+      self?.refreshOverlayScaleFactor()
+    }
+  }
 
   @objc private func handleToolChanged() {
     guard let nextTool = OrcaAnnotationTool(rawValue: toolSegmentedControl.selectedSegmentIndex) else {

@@ -88,12 +88,14 @@ enum OrcaAnnotationGeometry {
     start: CGPoint,
     end: CGPoint,
     in size: CGSize,
+    zoomScale: CGFloat = 1.0,
     minLength: CGFloat = minArrowLengthPoints
   ) -> Bool {
     let p0 = localPoint(fromNormalized: start, in: size)
     let p1 = localPoint(fromNormalized: end, in: size)
-    let dx = p1.x - p0.x
-    let dy = p1.y - p0.y
+    let effectiveScale = max(zoomScale, 0.01)
+    let dx = (p1.x - p0.x) * effectiveScale
+    let dy = (p1.y - p0.y) * effectiveScale
     return hypot(dx, dy) >= minLength
   }
 }
@@ -283,11 +285,13 @@ enum OrcaAnnotationRenderer {
   static func hitTestText(
     at localPoint: CGPoint,
     texts: [OrcaAnnotationText],
-    in size: CGSize
+    in size: CGSize,
+    zoomScale: CGFloat = 1.0
   ) -> Int? {
+    let hitPadding = max(8.0, 12.0 / max(zoomScale, 0.25))
     for index in texts.indices.reversed() {
       let layout = textLayout(for: texts[index], in: size)
-      if layout.pillRect.insetBy(dx: -8, dy: -8).contains(localPoint) {
+      if layout.pillRect.insetBy(dx: -hitPadding, dy: -hitPadding).contains(localPoint) {
         return index
       }
     }
