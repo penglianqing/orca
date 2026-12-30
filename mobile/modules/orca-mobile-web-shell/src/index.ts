@@ -68,6 +68,39 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
       fileName: string
     }>
   ) => void
+  // iPad stock-bundle compat: injects per-workspace local VNC entry & tab state when connected to a stock desktop bundle.
+  compatVncConfig?: {
+    readonly enabled: '1' | '0'
+    readonly newTabTitle: string
+    readonly browserLabel: string
+    readonly terminalLabel: string
+    readonly vncLabel: string
+    readonly moreActionsLabel: string
+    readonly oneTabLabel: string
+    readonly tabCountPrefix: string
+    readonly tabCountSuffix: string
+    readonly closeTabPrefix: string
+    readonly closeTabSuffix: string
+    readonly closeVncLabel: string
+    readonly dismissDrawerLabel: string
+    readonly vncOpen: '1' | '0'
+    readonly vncActive: '1' | '0'
+    readonly boundHostLabel: string
+    readonly workspaceName: string
+  } | null
+  onCompatVncEvent?: (
+    event: NativeSyntheticEvent<
+      | { action: 'openVnc' | 'activateVnc' | 'deactivateVnc' | 'closeVnc' | 'openVncMenu' }
+      | {
+          action: 'layout'
+          left: number
+          top: number
+          width: number
+          height: number
+          overlayBlocked: boolean
+        }
+    >
+  ) => void
 }
 
 /** What a ref on the view carries. Expo puts the view's functions on the component prototype. */

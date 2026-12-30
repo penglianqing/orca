@@ -51,6 +51,7 @@ import { RouteBesideHostListContext } from '../navigation/route-shown'
 import { useNavRail, useNavRailRoomOverKeyboard } from '../layout/nav-rail'
 import { useTopChromeSpace } from '../layout/use-top-chrome-space'
 import { useKeyboardPersistingTaps } from '../platform/keyboard/keyboard-persisting-taps'
+import { getMobileVncHostLabel } from '../vnc/mobile-vnc-url'
 
 export type MobileSessionHeaderController = Pick<
   MobileSessionGroups,
@@ -264,7 +265,9 @@ export function MobileSessionHeader({
     : worktreeName || t('session.header.terminalTitle', 'Terminal')
   // A bot's place line says how it's doing (Paused, Working…), as its header always has.
   const place = routeBot && botStatus ? `${routeBot.bot.name} · ${botStatus.line}` : workspace
-  const tabStatus = chat?.line ?? (connectionIssue ? terminalSummary : place)
+  const vncHost = active?.tab.type === 'local-vnc' ? getMobileVncHostLabel(active.tab.url) : null
+  const tabStatus =
+    chat?.line ?? (connectionIssue ? terminalSummary : vncHost ? `${place} · ${vncHost}` : place)
   const headerDot = connectionIssue && !inChat ? statusDot : null
   const tabSubtitle =
     workerLabel === 'header'

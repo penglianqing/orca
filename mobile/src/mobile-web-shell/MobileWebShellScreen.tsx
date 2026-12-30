@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-import { useEffect, useLayoutEffect, type ReactNode } from 'react'
-=======
-import { useEffect, useLayoutEffect, useMemo } from 'react'
->>>>>>> cf7a943cff9 (fix(mobile): bridge iPad PencilKit Create Drawing for stock desktop web bundles)
+import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
@@ -39,6 +35,7 @@ import {
 import { createCompatDrawingArm } from '../platform/drawing/compat-drawing-arm'
 import { resolveCompatDrawingConfig } from '../platform/drawing/compat-drawing-config'
 import { useCompatAnnotateHandler } from '../platform/drawing/use-compat-annotate-handler'
+import { useCompatVncBridge } from '../vnc/use-compat-vnc-bridge'
 import { useNativeImageActions } from '../platform/image-actions/native-image-actions'
 import { processDeviceStore } from '../device-store/device-store'
 import { serveDeviceStoreVerb } from './native-capabilities/device-store-verb-server'
@@ -331,6 +328,12 @@ export function MobileWebShellScreen({
       }),
     [effectiveGrants.routeGrants, t]
   )
+  const compatVnc = useCompatVncBridge({
+    hostId,
+    initialPathname: pageRoute.pathname,
+    initialParams: pageRoute.params,
+    t
+  })
 
   const bridge = useMobileWebShellBridge({
     hostId,
@@ -371,6 +374,7 @@ export function MobileWebShellScreen({
     onPageBackClaim: reportPageBackClaim,
     // A caller that tracks the location takes it; pages from #34484 desktops report it only for a fold to reopen.
     onPageLocation: (href, trail) => {
+      compatVnc.recordPageLocation(href)
       const place = openTarget.recordLocation(href, trail)
       return onPageLocation ? onPageLocation(href) : holdPageLocation(place, ownsHostArea)
     },
@@ -495,51 +499,58 @@ export function MobileWebShellScreen({
     >
       {/* Keep the notice above the working page so dismissal leaves its document intact. */}
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
-      <OrcaMobileWebShellView
-        key={state.sessionId}
-        ref={compatAnnotate.setShellViewRef}
-        // Overlays cannot cover the screen beneath; hide their opaque WebView until first paint.
-        style={[styles.shellView, overlay && pageFrame !== 'painted' && styles.unpaintedOverlay]}
-        onLayout={pageFold.onShellLayout}
-        generationDirectory={state.generationDirectory}
-        sessionId={state.sessionId}
-        bridgeEnabled={bridge.bridgeEnabled}
-        {...bridge.viewProps}
-        backEdgeSwipe={backClaimed}
-        onBackEdgeSwipe={bridge.sendBack}
-        backSwipeProgress={routeGrants.includes(BRIDGE_BACK_SWIPE_PROGRESS_GRANT)}
-        compatDrawingConfig={compatDrawingConfig}
-        onCompatDrawingAction={(event) => {
-          if (event.nativeEvent.action === 'arm') {
-            compatDrawingArm.arm()
-          } else {
-            compatDrawingArm.disarm()
-          }
-        }}
-        onCompatAnnotateRequest={(event) => {
-          void compatAnnotate.handleCompatAnnotateRequest(event.nativeEvent)
-        }}
-        onExternalNavigation={(event) => {
-          // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
-          const target = cancelledShellNavigationTarget(event.nativeEvent.url)
-          if (target !== null) {
-            openUrlForPage(target)
-          }
-        }}
-        onLoadState={(event) => {
-          const parsed = parseMobileWebShellLoadState(event.nativeEvent)
-          if (parsed?.state === 'failed') {
-            openTarget.pageLost(parsed.offScreen === true)
-            reportShellFailure(parsed.reason, parsed.reclaimed === true)
-          } else if (parsed?.state === 'ready') {
-            // Load completion proves only response commit; start waiting for the page’s own first paint here.
-            reportDocumentLoaded()
-          } else if (parsed?.state === 'loading') {
-            // Cover on load start: the old document remains visible until the new one paints, before ready arrives.
-            reportDocumentStarted()
-          }
-        }}
-      />
+      <View style={styles.shellView}>
+        <OrcaMobileWebShellView
+          key={state.sessionId}
+          ref={compatAnnotate.setShellViewRef}
+          // Overlays cannot cover the screen beneath; hide their opaque WebView until first paint.
+          style={[styles.shellView, overlay && pageFrame !== 'painted' && styles.unpaintedOverlay]}
+          onLayout={pageFold.onShellLayout}
+          generationDirectory={state.generationDirectory}
+          sessionId={state.sessionId}
+          bridgeEnabled={bridge.bridgeEnabled}
+          {...bridge.viewProps}
+          backEdgeSwipe={backClaimed}
+          onBackEdgeSwipe={bridge.sendBack}
+          backSwipeProgress={routeGrants.includes(BRIDGE_BACK_SWIPE_PROGRESS_GRANT)}
+          compatDrawingConfig={compatDrawingConfig}
+          onCompatDrawingAction={(event) => {
+            if (event.nativeEvent.action === 'arm') {
+              compatDrawingArm.arm()
+            } else {
+              compatDrawingArm.disarm()
+            }
+          }}
+          onCompatAnnotateRequest={(event) => {
+            void compatAnnotate.handleCompatAnnotateRequest(event.nativeEvent)
+          }}
+          compatVncConfig={compatVnc.compatVncConfig}
+          onCompatVncEvent={(event) => {
+            compatVnc.handleCompatVncEvent(event.nativeEvent)
+          }}
+          onExternalNavigation={(event) => {
+            // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
+            const target = cancelledShellNavigationTarget(event.nativeEvent.url)
+            if (target !== null) {
+              openUrlForPage(target)
+            }
+          }}
+          onLoadState={(event) => {
+            const parsed = parseMobileWebShellLoadState(event.nativeEvent)
+            if (parsed?.state === 'failed') {
+              openTarget.pageLost(parsed.offScreen === true)
+              reportShellFailure(parsed.reason, parsed.reclaimed === true)
+            } else if (parsed?.state === 'ready') {
+              // Load completion proves only response commit; start waiting for the page’s own first paint here.
+              reportDocumentLoaded()
+            } else if (parsed?.state === 'loading') {
+              // Cover on load start: the old document remains visible until the new one paints, before ready arrives.
+              reportDocumentStarted()
+            }
+          }}
+        />
+        {overlay ? null : compatVnc.overlay}
+      </View>
       {overlay ? null : <ShellPageCover label={openingLabel} visible={pageFrame === 'unpainted'} />}
       {/* A wide window's sidebar, when it is drawn here, has its own. */}
       {pageFrame === 'painted' && !backClaimed && (!isWideLayout || ownsHostArea) ? floating : null}

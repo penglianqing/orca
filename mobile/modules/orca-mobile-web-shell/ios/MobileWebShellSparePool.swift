@@ -69,6 +69,7 @@ final class MobileWebShellSpare: MobileWebShellDocumentSink {
   func documentExternalNavigation(_ url: String) {}
   func documentCompatDrawingAction(_ action: String) {}
   func documentCompatAnnotateRequest(_ payload: [String: Any]) {}
+  func documentCompatVncEvent(_ payload: [String: Any]) {}
 
   /// The adopting view sees what a fresh document would have reported.
   func handOver(to sink: MobileWebShellDocumentSink) {

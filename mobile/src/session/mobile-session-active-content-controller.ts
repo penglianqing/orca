@@ -44,6 +44,7 @@ export type MobileSessionActiveContentController = Pick<
   | 'presentation'
   | 'panelRoutes'
   | 'bot'
+  | 'vnc'
   | 'hostSettings'
 > &
   MobileSessionContentKeyboardLiftController &

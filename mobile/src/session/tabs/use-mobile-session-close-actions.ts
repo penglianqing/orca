@@ -34,6 +34,8 @@ import {
 } from './mobile-session-rename-mutations'
 import { useRouteRelaysCapability } from '../../worktree/execution-hosts/workspace-server-context'
 import { useOptionalRouteCapability } from '../../worktree/execution-hosts/use-route-capability'
+import { useWorkspaceExecutionHost } from '../../navigation/workspace-execution-host'
+import { closeOpenMobileVncUrl } from '../../vnc/mobile-vnc-storage'
 import { AGENT_SESSION_RENAME_EXPECTED_NAME_RUNTIME_CAPABILITY } from '../../../../src/shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
 import { normalizeAgentSessionConversationName } from '../../../../src/shared/agent-session/conversation-naming/agent-session-conversation-name'
 import { failToast } from '../../components/feedback/fail-toast'
@@ -191,6 +193,7 @@ function useRoutedTabClose(scope: MobileSessionCloseActionsScope, close: CloseTa
 
 export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsScope) {
   const { hostId, worktreeId } = scope.route
+  const executionHost = useWorkspaceExecutionHost()
   const { client } = scope.connection
   const { setTerminals, terminalsRef, closingTerminalTabsRef, terminalRowHandlesRef } =
     scope.terminalState
@@ -335,6 +338,29 @@ export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsSco
     closingTogether: readonly string[] = [tab.id],
     options: CloseTabOptions = {}
   ): Promise<boolean> {
+    if (tab.type === 'local-vnc') {
+      closeOpenMobileVncUrl({ hostId, executionHost, worktreeId })
+      const landing =
+        activeSessionTabIdRef.current === tab.id
+          ? mobileSessionCloseLanding(sessionTabsRef.current, tab.id, closingTogether)
+          : undefined
+      const remainingTabs = sessionTabsRef.current.filter((candidate) => candidate.id !== tab.id)
+      sessionTabsRef.current = remainingTabs
+      setSessionTabs(remainingTabs)
+      if (selectedSessionTabIdRef.current === tab.id) {
+        selectedSessionTabIdRef.current = landing?.id ?? null
+      }
+      if (landing) {
+        switchSessionTab(landing)
+      } else if (activeSessionTabIdRef.current === tab.id) {
+        activeSessionTabTypeRef.current = null
+        activeSessionTabIdRef.current = null
+        setActiveSessionTabId(null)
+        activeHandleRef.current = null
+        setActiveHandle(null)
+      }
+      return true
+    }
     if (!options.noteSettled && askAboutUnsavedNote(tab)) {
       return false
     }

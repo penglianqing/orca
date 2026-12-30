@@ -21,6 +21,7 @@ export function resolveMobileTerminalInputGate({
     activeHandle != null &&
     activeSessionTabType !== 'markdown' &&
     activeSessionTabType !== 'file' &&
-    activeSessionTabType !== 'browser'
+    activeSessionTabType !== 'browser' &&
+    activeSessionTabType !== 'local-vnc'
   return { canCompose, canSend: canCompose && connState === 'connected' }
 }

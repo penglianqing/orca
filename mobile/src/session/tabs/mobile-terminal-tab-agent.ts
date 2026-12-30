@@ -132,6 +132,9 @@ export function getMobileSessionTabTitle(
   t: Translate,
   agentId: string | null
 ): string {
+  if (tab.type === 'local-vnc') {
+    return tab.title || t('session.vnc.tabTitle', 'VNC')
+  }
   if (tab.type === 'browser') {
     const title = tab.title.trim()
     if (title && !isBlankBrowserUrl(title)) {

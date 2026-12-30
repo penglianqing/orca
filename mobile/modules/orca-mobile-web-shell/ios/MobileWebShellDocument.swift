@@ -226,6 +226,17 @@ private final class MobileWebShellDrawingCompatReceiver: NSObject, WKScriptMessa
   }
 }
 
+private final class MobileWebShellVncCompatReceiver: NSObject, WKScriptMessageHandler {
+  weak var document: MobileWebShellDocument?
+
+  func userContentController(
+    _ controller: WKUserContentController,
+    didReceive message: WKScriptMessage
+  ) {
+    document?.receiveCompatVncMessage(message)
+  }
+}
+
 /// The RN host sees this, never the page: it is the difference between a request that failed and
 /// one that never settles.
 internal final class MobileWebShellBridgeDeliveryFailedException: GenericException<String>,
@@ -256,6 +267,7 @@ protocol MobileWebShellDocumentSink: AnyObject {
   func documentExternalNavigation(_ url: String)
   func documentCompatDrawingAction(_ action: String)
   func documentCompatAnnotateRequest(_ payload: [String: Any])
+  func documentCompatVncEvent(_ payload: [String: Any])
 }
 
 /// One WKWebView and every fence on it, apart from React. The view hosts it and lays it out.
@@ -268,9 +280,11 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
   private let schemeHandler = MobileWebShellSchemeHandler()
   private let bridgeReceiver = MobileWebShellBridgeReceiver()
   private let drawingCompatReceiver = MobileWebShellDrawingCompatReceiver()
+  private let vncCompatReceiver = MobileWebShellVncCompatReceiver()
   private let bridgeGate = MobileWebShellBridgeGate()
   private var bridgeInstalled = false
   private var compatDrawingConfig: [String: String]?
+  private var compatVncConfig: [String: String]?
   private var bridgeTarget = MobileWebShellBridgeTarget<WKFrameInfo>()
   private var applied: MobileWebShellAppliedProps?
   private var appliedSessionId: String? { applied?.sessionId }
@@ -295,13 +309,19 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     configuration.setURLSchemeHandler(schemeHandler, forURLScheme: MobileWebShellOrigin.scheme)
     configuration.userContentController.addUserScript(Self.makeBlockerScript())
     configuration.userContentController.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
+    configuration.userContentController.addUserScript(MobileWebShellVncCompat.makeUserScript())
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     bridgeReceiver.document = self
     drawingCompatReceiver.document = self
+    vncCompatReceiver.document = self
     configuration.userContentController.add(
       drawingCompatReceiver,
       name: MobileWebShellDrawingCompat.handlerName
+    )
+    configuration.userContentController.add(
+      vncCompatReceiver,
+      name: MobileWebShellVncCompat.handlerName
     )
     webView.navigationDelegate = self
     webView.uiDelegate = self
@@ -443,6 +463,7 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
       controller.removeAllUserScripts()
       controller.addUserScript(Self.makeBlockerScript())
       controller.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
+      controller.addUserScript(MobileWebShellVncCompat.makeUserScript())
     }
     bridgeInstalled = bridgeEnabled
   }
@@ -450,6 +471,52 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
   func setCompatDrawingConfig(_ config: [String: String]?) {
     compatDrawingConfig = config
     applyCompatDrawingConfig()
+  }
+
+  func setCompatVncConfig(_ config: [String: String]?) {
+    compatVncConfig = config
+    applyCompatVncConfig()
+  }
+
+  private func applyCompatVncConfig() {
+    guard !destroyed else { return }
+    let argument: Any = compatVncConfig ?? NSNull()
+    webView.callAsyncJavaScript(
+      MobileWebShellVncCompat.configureCallScript(),
+      arguments: ["cfg": argument],
+      in: nil,
+      in: .page
+    ) { _ in }
+  }
+
+  fileprivate func receiveCompatVncMessage(_ message: WKScriptMessage) {
+    guard
+      compatVncConfig != nil,
+      message.webView === webView,
+      message.frameInfo.isMainFrame,
+      let dict = message.body as? [String: Any],
+      let action = dict["action"] as? String
+    else { return }
+    switch action {
+    case "openVnc", "activateVnc", "deactivateVnc", "closeVnc", "openVncMenu":
+      sink?.documentCompatVncEvent(["action": action])
+    case "layout":
+      let left = (dict["left"] as? NSNumber)?.doubleValue ?? 0
+      let top = (dict["top"] as? NSNumber)?.doubleValue ?? 0
+      let width = (dict["width"] as? NSNumber)?.doubleValue ?? 0
+      let height = (dict["height"] as? NSNumber)?.doubleValue ?? 0
+      let overlayBlocked = (dict["overlayBlocked"] as? Bool) ?? false
+      sink?.documentCompatVncEvent([
+        "action": "layout",
+        "left": left,
+        "top": top,
+        "width": width,
+        "height": height,
+        "overlayBlocked": overlayBlocked,
+      ])
+    default:
+      break
+    }
   }
 
   private func applyCompatDrawingConfig() {
@@ -756,6 +823,7 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     MobileWebShellWarmUp.release()
     applyCompatDrawingConfig()
+    applyCompatVncConfig()
     emit(loadState.finished())
   }
 

@@ -68,6 +68,7 @@ export function finishedMobileSessionTabs<T extends MobileSessionTabSummary>(
       tab.type !== 'markdown' &&
       tab.type !== 'file' &&
       tab.type !== 'browser' &&
+      tab.type !== 'local-vnc' &&
       tab.isPinned !== true &&
       isAgentTab(tab)
   )

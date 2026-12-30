@@ -11,6 +11,9 @@ import type { RuntimeMobileSessionTabsResult } from '#shared/remote-runtime/sess
 import type { TerminalLayoutSnapshot } from '#shared/workspace-layout/terminal-tab-types'
 import type { MirroredEvidenceReceipt } from '#shared/agent-status/contracts/agent-status-observation'
 import type { MobileNativeChatIdentity } from '../native-chat/conversation/mobile-native-chat-eligibility'
+import type { MobileLocalVncTab } from '../../vnc/mobile-vnc-tab'
+
+export type { MobileLocalVncTab }
 
 export type MobileBrowserTab = Pick<
   RuntimeMobileSessionBrowserTab,
@@ -33,7 +36,9 @@ export type MobileBrowserTab = Pick<
     >
   >
 
-export type MobileSessionTabType = NonNullable<RuntimeMobileSessionTabsResult['activeTabType']>
+export type MobileSessionTabType =
+  | NonNullable<RuntimeMobileSessionTabsResult['activeTabType']>
+  | 'local-vnc'
 
 /** What the phone adds to a host terminal tab; a type test keeps these names off the host's tab. */
 type MobileTerminalTabPhoneFields = {
@@ -112,6 +117,7 @@ export type MobileSessionTab =
       diffSource?: RuntimeMobileSessionFileTab['diffSource'] | 'branch' | 'commit'
     })
   | MobileBrowserTab
+  | MobileLocalVncTab
 
 export type SessionTabsResult = Pick<
   RuntimeMobileSessionTabsResult,

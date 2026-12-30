@@ -45,6 +45,9 @@ import {
 } from '../native-chat/composer/drafts/mobile-native-chat-draft-tab-ownership'
 import { useMobileSessionSenderSync } from './use-mobile-session-sender-sync'
 import { useAuthoritativeBrowserSnapshot } from './authoritative-browser-snapshot-store'
+import { useWorkspaceExecutionHost } from '../../navigation/workspace-execution-host'
+import { getOpenMobileVncUrl } from '../../vnc/mobile-vnc-storage'
+import { createMobileLocalVncTab, mergeOpenLocalVncTab } from '../../vnc/mobile-vnc-tab'
 import { hostSnapshotAffirmsWorktreeContents } from '#shared/remote-runtime/session-graph/host-session-snapshot-authority'
 import {
   applyActiveTabTerminalSelection,
@@ -55,6 +58,7 @@ import {
 
 export function useMobileSessionTabApplication(scope: MobileSessionTabApplicationScope) {
   const { hostId, worktreeId } = scope.route
+  const executionHost = useWorkspaceExecutionHost()
   const { setTerminals, terminalsRef } = scope.terminalState
   const {
     setSessionTabs,
@@ -133,6 +137,13 @@ export function useMobileSessionTabApplication(scope: MobileSessionTabApplicatio
             : orphanedDraftTabs),
           ...nextTabs
         ]
+      }
+      const openLocalVncUrl = getOpenMobileVncUrl({ hostId, executionHost, worktreeId })
+      if (openLocalVncUrl) {
+        nextTabs = mergeOpenLocalVncTab(
+          nextTabs,
+          createMobileLocalVncTab(worktreeId, openLocalVncUrl, false)
+        )
       }
       const phoneOwnedTabIds = trackPhoneOwnedDraftTabs(
         draftOwnershipRef,
@@ -319,6 +330,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTabApplicatio
     },
     [
       hostId,
+      executionHost,
       applySenderResult,
       mergeOrphanedMarkdownTabs,
       record,

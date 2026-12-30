@@ -130,6 +130,7 @@ export function useMobileSessionBulkClose(
   const activeMarkdownTab = activeSessionTab?.type === 'markdown' ? activeSessionTab : null
   const activeFileTab = activeSessionTab?.type === 'file' ? activeSessionTab : null
   const activeBrowserTab = activeSessionTab?.type === 'browser' ? activeSessionTab : null
+  const activeLocalVncTab = activeSessionTab?.type === 'local-vnc' ? activeSessionTab : null
   const activePendingTerminalTab =
     activeSessionTab?.type === 'terminal' && typeof activeSessionTab.terminal !== 'string'
       ? activeSessionTab
@@ -217,6 +218,7 @@ export function useMobileSessionBulkClose(
     activeMarkdownTab,
     activeFileTab,
     activeBrowserTab,
+    activeLocalVncTab,
     activePendingTerminalTab,
     isPendingTerminalRecoveryParked,
     pendingTerminalAccountRefusal,

@@ -6,6 +6,9 @@ import { activateOpenedWorktree, activateWorktree } from '../host-screen/worktre
 import { headlessActivationNeedsHostRenderer } from '../worktree/navigation/worktree-activation-result'
 import { createInitialSessionAutoCreateState } from '../terminal/session/creation/use-initial-session-terminal-autocreate'
 import { withoutSessionTabHostOwnership } from './tabs/mobile-session-tab-status-clock'
+import { useWorkspaceExecutionHost } from '../navigation/workspace-execution-host'
+import { getOpenMobileVncUrl } from '../vnc/mobile-vnc-storage'
+import { createMobileLocalVncTab, mergeOpenLocalVncTab } from '../vnc/mobile-vnc-tab'
 import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
 
 export function useMobileSessionStartup(
@@ -27,7 +30,8 @@ export function useMobileSessionStartup(
     | 'tabReconciliation'
   >
 ) {
-  const { worktreeId, created, isFloatingWorkspaceRoute } = scope.route
+  const { hostId, worktreeId, created, isFloatingWorkspaceRoute } = scope.route
+  const executionHost = useWorkspaceExecutionHost()
   const { connState, client } = scope.connection
   const { setTerminals, terminalsRef, setTerminalsLoaded } = scope.terminalState
   const {
@@ -85,7 +89,13 @@ export function useMobileSessionStartup(
     // Paint the last strip, from memory or the phone's store, until the host's snapshot replaces it (which treats
     // it as the previous strip). Nothing is active yet: use-mobile-session-stored-tab opens what the phone holds.
     const lastTabs = readLastSessionTabs()
-    setSessionTabs(lastTabs ? withoutSessionTabHostOwnership(lastTabs) : [])
+    const withOpenLocalVnc = (tabs: ReturnType<typeof withoutSessionTabHostOwnership>) => {
+      const openUrl = getOpenMobileVncUrl({ hostId, executionHost, worktreeId })
+      return openUrl
+        ? mergeOpenLocalVncTab(tabs, createMobileLocalVncTab(worktreeId, openUrl, false))
+        : tabs
+    }
+    setSessionTabs(withOpenLocalVnc(lastTabs ? withoutSessionTabHostOwnership(lastTabs) : []))
     // A strip read from the store after this mount (a slow boot read, an in-page open) still paints while
     // the host hasn't sent one and nothing is drawn.
     const stopLateTabs = lastTabs
@@ -94,9 +104,9 @@ export function useMobileSessionStartup(
           stopLateTabs?.()
           if (
             appliedSnapshotMarkerRef.current.version === -1 &&
-            sessionTabsRef.current.length === 0
+            sessionTabsRef.current.every((tab) => tab.type === 'local-vnc')
           ) {
-            setSessionTabs(withoutSessionTabHostOwnership([...tabs]))
+            setSessionTabs(withOpenLocalVnc(withoutSessionTabHostOwnership([...tabs])))
           }
         })
     setActiveSessionTabId(null)
@@ -118,7 +128,10 @@ export function useMobileSessionStartup(
     terminalPaneViewportsRef,
     tabSwitchSeqRef,
     readLastSessionTabs,
-    watchLastSessionTabs
+    watchLastSessionTabs,
+    hostId,
+    executionHost,
+    worktreeId
   ])
 
   // Every setTimeout goes through addTimer into `timers`, which the returned cleanup clears.

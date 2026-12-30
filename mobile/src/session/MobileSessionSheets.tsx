@@ -34,6 +34,7 @@ import {
   useMobileNewBrowserProfile
 } from './tabs/MobileBrowserProfilePicker'
 import { useMobileWindowsShellChoices } from '../terminal/session/creation/mobile-windows-shell-choices'
+import { MobileVncUrlSheet } from '../vnc/MobileVncUrlSheet'
 import type { MobileSessionBotItemsHostController } from './mobile-session-bot-items-host-controller'
 
 export type MobileSessionSheetsController = Pick<
@@ -57,6 +58,7 @@ export type MobileSessionSheetsController = Pick<
   | 'bulkClose'
   | 'panelRoutes'
   | 'bot'
+  | 'vnc'
 > &
   MobileSessionBotItemsHostController &
   MobileSessionTerminalLayoutSheetController &
@@ -184,7 +186,17 @@ export const MobileSessionSheets = memo(function MobileSessionSheets({
         onCreateBrowser={() =>
           void handleCreateBrowser(undefined, browserProfile.profileId ?? undefined)
         }
+        vncHostLabel={controller.vnc.boundHostLabel}
+        onOpenVnc={controller.vnc.handleNewTabVncPress}
         onCreateMarkdownNote={() => void handleCreateMarkdownNote()}
+      />
+      <MobileVncUrlSheet
+        visible={controller.vnc.showUrlSheet}
+        workspaceName={worktreeName}
+        initialUrl={controller.vnc.boundUrl}
+        onSave={controller.vnc.saveUrlAndOpen}
+        onClear={controller.vnc.boundUrl ? controller.vnc.clearBoundUrl : undefined}
+        onClose={controller.vnc.closeUrlSheet}
       />
       <ActionSheetModal
         visible={pendingDiffNotesDelivery !== null}

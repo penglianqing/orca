@@ -83,6 +83,13 @@ type MobileSessionTabFields =
       unread?: true
       isActive?: boolean
     }
+  | {
+      type: 'local-vnc'
+      id: string
+      title?: string
+      url?: string
+      isActive?: boolean
+    }
 
 function mobileTerminalThemesEqual(
   left: RuntimeMobileTerminalTheme | null | undefined,
@@ -211,6 +218,8 @@ function mobileSessionTabEqual(
         a.unread === b.unread &&
         JSON.stringify(a.chatStatus ?? null) === JSON.stringify(b.chatStatus ?? null)
       )
+    case 'local-vnc':
+      return b.type === 'local-vnc' && a.url === b.url
   }
 }
 

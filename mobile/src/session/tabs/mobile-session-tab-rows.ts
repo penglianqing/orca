@@ -22,6 +22,7 @@ import {
   type AgentDotState
 } from '../../worktree/agent-lineage/agent-row-display'
 import type { MobileBotAvatarSource } from '../../bots/host-bot-row-facts'
+import { getMobileVncHostLabel } from '../../vnc/mobile-vnc-url'
 import type { MobileSessionTab } from './mobile-session-tabs'
 
 export type MobileSessionTabGroup = 'needs-you' | 'working' | 'other'
@@ -108,6 +109,10 @@ function tabContent(
       return tab.relativePath === title ? '' : tab.relativePath
     case 'agent-session':
       return ''
+    case 'local-vnc': {
+      const host = getMobileVncHostLabel(tab.url)
+      return host && host !== title ? host : ''
+    }
   }
 }
 

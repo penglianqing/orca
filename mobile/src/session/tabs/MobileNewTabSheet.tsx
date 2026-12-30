@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { FileText, Globe, SquareTerminal, UserRound } from 'lucide-react-native'
+import { FileText, Globe, Monitor, SquareTerminal, UserRound } from 'lucide-react-native'
 import {
   ActionSheetContent,
   type ActionSheetAction
@@ -55,6 +55,10 @@ type Props = {
   onCreateBrowser: () => void
   /** Runs after the sheet has gone, so it may open the picker. */
   onChooseBrowserProfile: () => void
+  /** Clean host label for the workspace's saved local VNC URL, if already bound. */
+  vncHostLabel?: string | null
+  /** Runs after the sheet has gone, so it may open the URL binding sheet when unbound. */
+  onOpenVnc: () => void
   onCreateMarkdownNote: () => void
 }
 
@@ -91,6 +95,8 @@ export function MobileNewTabSheet({
   onCreateTerminal,
   onCreateBrowser,
   onChooseBrowserProfile,
+  vncHostLabel,
+  onOpenVnc,
   onCreateMarkdownNote
 }: Props) {
   const styles = useThemedStyles(stylesSheet)
@@ -228,6 +234,14 @@ export function MobileNewTabSheet({
             onPress={() => closeThen(onCreateBrowser)}
           />
         ) : null}
+        <ListRow
+          key="vnc"
+          title={t('session.sheets.vnc', 'VNC')}
+          value={vncHostLabel ?? undefined}
+          leading={<Monitor size={16} color={iconColor} />}
+          onPress={() => closeThen(onOpenVnc)}
+          testID="new-tab-vnc-row"
+        />
         {canCreateBrowser && browserProfileLabel !== null ? (
           <ListRow
             key="browserProfile"

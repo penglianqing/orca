@@ -10,6 +10,7 @@ import {
 import { Platform, Text, useWindowDimensions, View } from 'react-native'
 import { CircleAlert } from 'lucide-react-native'
 import { MobileBrowserTabBody } from '../browser/MobileBrowserTabBody'
+import { MobileVncPane } from '../vnc/MobileVncPane'
 import { TerminalPaneView } from '../terminal/session/pane-layout/TerminalPaneView'
 import { MountedTerminalPanes } from '../terminal/session/pane-layout/mounted-terminal-lru'
 import { MobileNativeChatOverlay } from './native-chat/MobileNativeChatOverlayVisibility'
@@ -120,6 +121,7 @@ export function MobileSessionActiveContent(props: {
     activeMarkdownTab,
     activeFileTab,
     activeBrowserTab,
+    activeLocalVncTab,
     activePendingTerminalTab,
     isPendingTerminalRecoveryParked,
     pendingTerminalAccountRefusal,
@@ -181,8 +183,16 @@ export function MobileSessionActiveContent(props: {
       keyboard={keyboard}
     />
   )
-  const cover =
-    showLoadingState || showEmptyState || showOfflineState ? (
+  const cover = activeLocalVncTab ? (
+    <View style={styles.browserFrame}>
+      <MobileVncPane
+        url={activeLocalVncTab.url}
+        reloadNonce={controller.vnc.reloadNonce}
+        onEditUrl={controller.vnc.openEditUrlSheet}
+      />
+      {toast}
+    </View>
+  ) : showLoadingState || showEmptyState || showOfflineState ? (
       <MobileSessionContentState
         connState={presentedConnState}
         hostName={hostTitle}

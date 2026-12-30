@@ -32,6 +32,7 @@ import type { useMobileSessionBulkClose } from './tabs/use-mobile-session-bulk-c
 import type { useMobileSessionPresentation } from './use-mobile-session-presentation'
 import type { useMobileSessionPanelRouteActions } from './use-mobile-session-panel-route-actions'
 import type { useMobileSessionBot } from './use-mobile-session-bot'
+import type { useMobileSessionVnc } from '../vnc/use-mobile-session-vnc'
 
 type Foundation = ReturnType<typeof useMobileSessionFoundation>
 type ScreenState = ReturnType<typeof useMobileSessionScreenState>
@@ -109,6 +110,7 @@ export type MobileSessionActionGroups = MobileSessionTerminalActionGroups & {
   presentation: ReturnType<typeof useMobileSessionPresentation>
   panelRoutes: ReturnType<typeof useMobileSessionPanelRouteActions>
   bot: ReturnType<typeof useMobileSessionBot>
+  vnc: ReturnType<typeof useMobileSessionVnc>
 }
 
 /** What the session screen renders from. */

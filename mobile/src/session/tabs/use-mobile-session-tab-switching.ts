@@ -17,6 +17,7 @@ import {
 import { activateMobileSessionTab } from './mobile-session-tab-activation'
 import { activatedAtWorkspaceRoot } from '../../terminal/session/mobile-session-terminal-reply-schema'
 import { setPendingOpenTarget } from '../../terminal/session/streaming/mobile-terminal-stream-subscribe'
+import { isMobileLocalVncTabId } from '../../vnc/mobile-vnc-tab'
 import type { MobileSessionTab } from './mobile-session-tabs'
 
 export type { SwitchSessionTabOptions } from './mobile-session-tab-switching-scope'
@@ -147,6 +148,9 @@ export function useMobileSessionTabSwitching(scope: MobileSessionTabSwitchingSco
   const switchTab = useCallback(
     (handle: string, options?: SwitchSessionTabOptions) => {
       pendingBrowserFocusPageIdRef.current = null
+      if (isMobileLocalVncTabId(selectedSessionTabIdRef.current)) {
+        selectedSessionTabIdRef.current = null
+      }
       tabSwitchSeqRef.current += 1
       const matchingTab = sessionTabs.find(
         (tab): tab is Extract<MobileSessionTab, { type: 'terminal' }> =>
@@ -232,6 +236,27 @@ export function useMobileSessionTabSwitching(scope: MobileSessionTabSwitchingSco
           }
         }
         return
+      }
+      if (tab.type === 'local-vnc') {
+        pendingBrowserFocusPageIdRef.current = null
+        tabSwitchSeqRef.current += 1
+        terminalDiagnosticsRef.current.tabSwitch('local-vnc', tab.id, false)
+        pendingSelectionRef.current = null
+        selectedSessionTabIdRef.current = tab.id
+        setPendingOpenTarget(scope.subscriptions, false)
+        activeSessionTabTypeRef.current = 'local-vnc'
+        activeSessionTabIdRef.current = tab.id
+        setActiveSessionTabId(tab.id)
+        const prev = activeHandleRef.current
+        if (prev && !keepsTerminalPaneVisible(prev, visibleTerminalHandlesRef?.current)) {
+          unsubscribeTerminal(prev)
+        }
+        activeHandleRef.current = null
+        setActiveHandle(null)
+        return
+      }
+      if (isMobileLocalVncTabId(selectedSessionTabIdRef.current)) {
+        selectedSessionTabIdRef.current = null
       }
       if (tab.type === 'terminal') {
         if (typeof tab.terminal === 'string') {

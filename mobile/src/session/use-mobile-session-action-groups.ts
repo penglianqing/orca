@@ -12,6 +12,7 @@ import { useMobileSessionBulkClose } from './tabs/use-mobile-session-bulk-close'
 import { useMobileSessionPresentation } from './use-mobile-session-presentation'
 import { useMobileSessionPanelRouteActions } from './use-mobile-session-panel-route-actions'
 import { useMobileSessionBot } from './use-mobile-session-bot'
+import { useMobileSessionVnc } from '../vnc/use-mobile-session-vnc'
 
 /** What the user can do on the session screen, over its state and tabs. */
 export function useMobileSessionActionGroups(
@@ -143,6 +144,12 @@ export function useMobileSessionActionGroups(
     },
     itemAccess
   )
+  const vnc = useMobileSessionVnc({
+    route,
+    tabState,
+    tabSwitching,
+    closeActions
+  })
   return {
     ...terminalActions,
     terminalCreate,
@@ -151,6 +158,7 @@ export function useMobileSessionActionGroups(
     bulkClose,
     presentation,
     panelRoutes,
-    bot
+    bot,
+    vnc
   }
 }

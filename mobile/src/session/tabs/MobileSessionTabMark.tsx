@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Image } from 'react-native'
-import { File, FileText, Globe, SquareTerminal } from 'lucide-react-native'
+import { File, FileText, Globe, Monitor, SquareTerminal } from 'lucide-react-native'
 import { MobileBotAvatar } from '../../bots/avatars/MobileBotAvatar'
 import { MobileAgentIcon } from '../../components/icons/MobileAgentIcon'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
@@ -39,13 +39,15 @@ function MobileSessionTabKindIcon({
 }) {
   const colors = useMobileColors()
   const Icon =
-    type === 'browser'
-      ? Globe
-      : type === 'markdown'
-        ? FileText
-        : type === 'file'
-          ? File
-          : SquareTerminal
+    type === 'local-vnc'
+      ? Monitor
+      : type === 'browser'
+        ? Globe
+        : type === 'markdown'
+          ? FileText
+          : type === 'file'
+            ? File
+            : SquareTerminal
   return <Icon size={size} color={colors.textSecondary} strokeWidth={2.1} />
 }
 

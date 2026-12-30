@@ -81,6 +81,7 @@ export type MobileSessionHeaderMoreMenuController = Pick<
   | 'bulkClose'
   | 'panelRoutes'
   | 'bot'
+  | 'vnc'
 > &
   MobileTerminalChatContinuationScope &
   SessionThreadScope
@@ -351,6 +352,22 @@ export function MobileSessionHeaderMoreMenu({
               }
             ]
           : []
+      case 'local-vnc':
+        return [
+          {
+            id: 'vncReload',
+            label: t('session.vnc.reload', 'Reload'),
+            icon: RotateCw,
+            onPress: () => controller.vnc.reloadVnc()
+          },
+          {
+            id: 'vncEditUrl',
+            label: t('session.vnc.editUrl', 'Edit VNC URL'),
+            icon: Pencil,
+            closeBeforePress: true,
+            onPress: () => controller.vnc.openEditUrlSheet()
+          }
+        ]
     }
   }
   return (

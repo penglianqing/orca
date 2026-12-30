@@ -10,6 +10,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   let onInteractiveKeyboardDragChange = EventDispatcher()
   let onCompatDrawingAction = EventDispatcher()
   let onCompatAnnotateRequest = EventDispatcher()
+  let onCompatVncEvent = EventDispatcher()
 
   private let backEdgeSwipe = MobileWebShellBackEdgeSwipe()
   private let interactiveKeyboardDismiss = MobileWebShellInteractiveKeyboardDismiss()
@@ -21,6 +22,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   private var bridgeEnabled = false
   private var appPage = false
   private var compatDrawingConfig: [String: String]?
+  private var compatVncConfig: [String: String]?
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -81,6 +83,10 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
     compatDrawingConfig = value
     document?.setCompatDrawingConfig(value)
   }
+  func setCompatVncConfig(_ value: [String: String]?) {
+    compatVncConfig = value
+    document?.setCompatVncConfig(value)
+  }
   func setGenerationDirectory(_ value: String) {
     generationDirectory = value
   }
@@ -107,6 +113,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
       bridgeEnabled: bridgeEnabled
     )
     document.setCompatDrawingConfig(compatDrawingConfig)
+    document.setCompatVncConfig(compatVncConfig)
   }
 
   func postBridgeMessage(_ json: String, promise: Promise) throws {
@@ -150,5 +157,9 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
 
   func documentCompatAnnotateRequest(_ payload: [String: Any]) {
     onCompatAnnotateRequest(payload)
+  }
+
+  func documentCompatVncEvent(_ payload: [String: Any]) {
+    onCompatVncEvent(payload)
   }
 }

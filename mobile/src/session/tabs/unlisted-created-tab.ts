@@ -36,13 +36,13 @@ export function unlistedCreatedTab(
   return selection && 'unlisted' in selection ? (selection.unlisted?.tab ?? null) : null
 }
 
-/** The strip without the tab the phone is holding for the host to list. */
+/** The strip without client-only local tabs or the tab the phone is holding for the host to list. */
 export function hostListedTabs(
   tabs: readonly MobileSessionTab[],
   selection: PendingSessionSelection | null
 ): readonly MobileSessionTab[] {
   const created = unlistedCreatedTab(selection)
-  return created ? tabs.filter((tab) => tab.id !== created.id) : tabs
+  return tabs.filter((tab) => tab.type !== 'local-vnc' && (!created || tab.id !== created.id))
 }
 
 /** An exited terminal will never be listed. An error can be transient, so only an end releases it. */
