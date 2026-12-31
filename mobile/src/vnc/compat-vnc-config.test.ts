@@ -72,7 +72,9 @@ describe('resolveCompatVncConfig', () => {
       tabCountSuffix: ' tabs',
       closeTabPrefix: 'Close ',
       closeTabSuffix: '',
-      closeVncLabel: 'Close VNC'
+      closeVncLabel: 'Close VNC',
+      backToPrefix: 'Back to ',
+      backToSuffix: ''
     })
   })
 })

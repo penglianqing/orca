@@ -53,12 +53,34 @@ export function useCompatVncBridge(args: {
     parseCompatVncWorkspaceFromHref(initialPathname, hostId, initialParams)
   )
 
+  const initialExecutionHost = initialParams?.executionHost
+  const initialWorkspaceName = initialParams?.name
   useEffect(() => {
-    const parsed = parseCompatVncWorkspaceFromHref(initialPathname, hostId, initialParams)
-    if (parsed) {
-      setWorkspace(parsed)
+    const parsed = parseCompatVncWorkspaceFromHref(initialPathname, hostId, {
+      executionHost: initialExecutionHost,
+      name: initialWorkspaceName
+    })
+    if (!parsed) {
+      return
     }
-  }, [hostId, initialPathname, initialParams])
+    setWorkspace((previous) => {
+      if (
+        previous &&
+        previous.hostId === parsed.hostId &&
+        previous.executionHost === parsed.executionHost &&
+        previous.worktreeId === parsed.worktreeId &&
+        previous.workspaceName === (parsed.workspaceName || previous.workspaceName)
+      ) {
+        return previous
+      }
+      return {
+        ...parsed,
+        workspaceName:
+          parsed.workspaceName ||
+          (previous?.worktreeId === parsed.worktreeId ? previous.workspaceName : '')
+      }
+    })
+  }, [hostId, initialExecutionHost, initialPathname, initialWorkspaceName])
 
   const workspaceKey = workspace ? mobileVncWorkspaceKey(workspace) : null
   const [boundUrl, setBoundUrl] = useState<string | null>(null)
@@ -77,6 +99,7 @@ export function useCompatVncBridge(args: {
 
   useEffect(() => {
     let live = true
+    const currentWorkspace = workspaceRef.current
     loadedKeyRef.current = null
     setBoundUrl(null)
     // Switching workspaces ALWAYS deactivates VNC so its WKWebView unmounts immediately.
@@ -84,28 +107,28 @@ export function useCompatVncBridge(args: {
     setShowUrlSheet(false)
     setShowMoreMenu(false)
 
-    if (!workspace) {
+    if (!currentWorkspace || !workspaceKey) {
       setVncOpen(false)
       return () => {
         live = false
       }
     }
 
-    const openUrl = getOpenMobileVncUrl(workspace)
+    const openUrl = getOpenMobileVncUrl(currentWorkspace)
     setVncOpen(openUrl !== null)
 
-    void readMobileVncUrl(workspace).then((url) => {
+    void readMobileVncUrl(currentWorkspace).then((url) => {
       if (!live) {
         return
       }
-      loadedKeyRef.current = mobileVncWorkspaceKey(workspace)
+      loadedKeyRef.current = workspaceKey
       setBoundUrl(url)
     })
 
     return () => {
       live = false
     }
-  }, [workspaceKey, workspace])
+  }, [workspaceKey])
 
   const recordPageLocation = useCallback(
     (href: string) => {
@@ -145,13 +168,14 @@ export function useCompatVncBridge(args: {
     if (!ws) {
       return
     }
+    const immediateOpenUrl = boundUrlRef.current ?? getOpenMobileVncUrl(ws)
+    if (immediateOpenUrl) {
+      openAndActivate(ws, immediateOpenUrl)
+      return
+    }
     const key = mobileVncWorkspaceKey(ws)
     if (loadedKeyRef.current === key) {
-      if (boundUrlRef.current) {
-        openAndActivate(ws, boundUrlRef.current)
-      } else {
-        setShowUrlSheet(true)
-      }
+      setShowUrlSheet(true)
       return
     }
     void readMobileVncUrl(ws).then((url) => {
@@ -217,8 +241,9 @@ export function useCompatVncBridge(args: {
           break
         case 'activateVnc': {
           const ws = workspaceRef.current
-          if (ws && boundUrlRef.current) {
-            openAndActivate(ws, boundUrlRef.current)
+          const immediateUrl = boundUrlRef.current ?? (ws ? getOpenMobileVncUrl(ws) : null)
+          if (ws && immediateUrl) {
+            openAndActivate(ws, immediateUrl)
           } else {
             handleOpenVncFromNewTab()
           }
@@ -252,7 +277,8 @@ export function useCompatVncBridge(args: {
     [handleCloseVncTab, handleOpenVncFromNewTab, openAndActivate]
   )
 
-  const boundHostLabel = getMobileVncHostLabel(boundUrl)
+  const effectiveBoundUrl = boundUrl ?? (workspace ? getOpenMobileVncUrl(workspace) : null)
+  const boundHostLabel = getMobileVncHostLabel(effectiveBoundUrl)
 
   const compatVncConfig = useMemo(() => {
     if (!enabledPlatform) {

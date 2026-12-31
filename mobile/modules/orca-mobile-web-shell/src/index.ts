@@ -83,6 +83,8 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
     readonly closeTabSuffix: string
     readonly closeVncLabel: string
     readonly dismissDrawerLabel: string
+    readonly backToPrefix: string
+    readonly backToSuffix: string
     readonly vncOpen: '1' | '0'
     readonly vncActive: '1' | '0'
     readonly boundHostLabel: string

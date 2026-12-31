@@ -254,6 +254,10 @@ enum MobileWebShellVncCompat {
         ev.preventDefault();
         ev.stopPropagation();
         dismissDrawerNear(clone, activeConfig);
+        var openSidebar = findSidebarContainer(activeConfig);
+        if (openSidebar) {
+          closeSlideOverSidebar(openSidebar, activeConfig);
+        }
         postEvent({ action: 'openVnc' });
       });
 
@@ -268,12 +272,30 @@ enum MobileWebShellVncCompat {
       }
     }
 
+    function parseHostTabCount(tabsBtn, config) {
+      if (!tabsBtn) return NaN;
+      var aria = norm(tabsBtn.getAttribute('aria-label'));
+      if (!aria) return NaN;
+      if (config.oneTabLabel && aria.indexOf(config.oneTabLabel) === 0) {
+        return 1;
+      }
+      if (config.tabCountPrefix && aria.indexOf(config.tabCountPrefix) === 0) {
+        var rest = aria.slice(config.tabCountPrefix.length);
+        var mPrefix = /^(\d+)/.exec(rest);
+        if (mPrefix) return parseInt(mPrefix[1], 10);
+      }
+      var m = /^(\d+)/.exec(aria);
+      return m ? parseInt(m[1], 10) : NaN;
+    }
+
     function isTabCountButton(btn, config) {
       var aria = norm(btn.getAttribute('aria-label'));
       if (!aria) return false;
       var matchesAria =
-        aria.indexOf(config.oneTabLabel) === 0 ||
-        (config.tabCountSuffix && aria.indexOf(config.tabCountSuffix) > 0 && /^\d+/.test(aria.slice(config.tabCountPrefix.length)));
+        (config.oneTabLabel && aria.indexOf(config.oneTabLabel) === 0) ||
+        (config.tabCountSuffix &&
+          aria.indexOf(config.tabCountSuffix) > 0 &&
+          !isNaN(parseHostTabCount(btn, config)));
       if (!matchesAria) return false;
       var text = norm(btn.textContent);
       return /^\d+\+?$/.test(text);
@@ -281,15 +303,23 @@ enum MobileWebShellVncCompat {
 
     function findTabCountButton(config) {
       var buttons = document.querySelectorAll('[role="button"]');
+      var best = null;
       for (var i = 0; i < buttons.length; i++) {
         if (isTabCountButton(buttons[i], config)) {
           var rect = buttons[i].getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0 && rect.top < 140) {
-            return buttons[i];
+          if (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.top >= -10 &&
+            rect.top < 140 &&
+            rect.right > 0 &&
+            rect.left < window.innerWidth
+          ) {
+            best = buttons[i];
           }
         }
       }
-      return null;
+      return best;
     }
 
     function findSessionHeaderContainer(tabsBtn) {
@@ -306,7 +336,7 @@ enum MobileWebShellVncCompat {
       return best;
     }
 
-    function updateTabCountBadge(tabsBtn, vncOpen) {
+    function updateTabCountBadge(tabsBtn, vncOpen, config) {
       if (!tabsBtn) return;
       var walker = document.createTreeWalker(tabsBtn, NodeFilter.SHOW_TEXT);
       var numNode = null;
@@ -318,21 +348,13 @@ enum MobileWebShellVncCompat {
         }
       }
       if (!numNode) return;
-      var currentText = norm(numNode.nodeValue);
-      var lastRendered = tabsBtn.getAttribute('data-orca-vnc-rendered-count');
-      var baseStr = tabsBtn.getAttribute('data-orca-vnc-base-count');
-      if (baseStr === null || currentText !== lastRendered) {
-        baseStr = currentText;
-        tabsBtn.setAttribute('data-orca-vnc-base-count', baseStr);
-      }
-      var baseNum = parseInt(baseStr, 10);
-      if (isNaN(baseNum)) return;
-      var targetNum = vncOpen ? baseNum + 1 : baseNum;
+      var hostCount = parseHostTabCount(tabsBtn, config);
+      if (isNaN(hostCount)) return;
+      var targetNum = vncOpen ? hostCount + 1 : hostCount;
       var targetText = targetNum > 99 ? '99+' : String(targetNum);
-      if (currentText !== targetText) {
+      if (norm(numNode.nodeValue) !== targetText) {
         numNode.nodeValue = targetText;
       }
-      tabsBtn.setAttribute('data-orca-vnc-rendered-count', targetText);
     }
 
     function restoreTitleChildren(titleBtn) {
@@ -482,9 +504,11 @@ enum MobileWebShellVncCompat {
     function findSidebarContainer(config) {
       // MobileSessionSidebar has a floating "New tab" pill button at the bottom.
       var buttons = document.querySelectorAll('[role="button"]');
+      var best = null;
       for (var i = 0; i < buttons.length; i++) {
         var b = buttons[i];
         if (b.getAttribute('data-orca-vnc-compat')) continue;
+        if (b.closest && b.closest('[aria-hidden="true"]')) continue;
         if (norm(b.textContent) !== config.newTabTitle) continue;
         var br = b.getBoundingClientRect();
         if (br.width < 80 || br.height < 36 || br.bottom < window.innerHeight - 160) continue;
@@ -493,12 +517,64 @@ enum MobileWebShellVncCompat {
         for (var d = 0; d < 5 && cur && cur !== document.body; d++) {
           var cr = cur.getBoundingClientRect();
           if (cr.height >= window.innerHeight * 0.7 && cr.width >= 200 && cr.width <= window.innerWidth) {
-            return cur;
+            best = cur;
+            break;
           }
           cur = cur.parentElement;
         }
       }
-      return null;
+      return best;
+    }
+
+    function matchesBackToLabel(el, config) {
+      var aria = norm(el.getAttribute('aria-label'));
+      if (!aria) return false;
+      var prefix = config && config.backToPrefix ? config.backToPrefix : '';
+      var suffix = config && config.backToSuffix ? config.backToSuffix : '';
+      if (!prefix && !suffix) return false;
+      if (prefix && aria.indexOf(prefix) !== 0) return false;
+      if (suffix && aria.slice(aria.length - suffix.length) !== suffix) return false;
+      return aria.length > prefix.length + suffix.length;
+    }
+
+    function findSidebarCoverButton(sidebarEl, config) {
+      if (!sidebarEl) return null;
+      var modalPanel = sidebarEl.closest ? sidebarEl.closest('[aria-modal="true"]') : null;
+      var stage = (modalPanel && modalPanel.parentElement) || document;
+      var buttons = stage.querySelectorAll('[role="button"]');
+      var fallback = null;
+      for (var i = 0; i < buttons.length; i++) {
+        var btn = buttons[i];
+        if (btn.getAttribute('data-orca-vnc-compat')) continue;
+        if (sidebarEl.contains(btn)) continue;
+        if (modalPanel && modalPanel.contains(btn)) continue;
+        if (btn.closest && btn.closest('[aria-hidden="true"]')) continue;
+        var rect = btn.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height < 80) continue;
+        if (matchesBackToLabel(btn, config)) {
+          return btn;
+        }
+        if (modalPanel && !fallback && rect.width >= 30 && rect.height >= window.innerHeight * 0.5) {
+          fallback = btn;
+        }
+      }
+      return fallback;
+    }
+
+    function closeSlideOverSidebar(sidebarEl, config) {
+      var coverBtn = findSidebarCoverButton(sidebarEl, config);
+      if (coverBtn) {
+        coverBtn.click();
+        return true;
+      }
+      var modalPanel = sidebarEl && sidebarEl.closest ? sidebarEl.closest('[aria-modal="true"]') : null;
+      if (modalPanel) {
+        try {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        } catch (_) {}
+        return true;
+      }
+      return false;
     }
 
     function isCloseTabButton(el, config) {
@@ -511,54 +587,133 @@ enum MobileWebShellVncCompat {
       return true;
     }
 
+    function findOuterSidebarRowButton(closeBtn, sidebarEl) {
+      var cur = closeBtn.parentElement;
+      while (cur && cur !== sidebarEl) {
+        if (cur.getAttribute('role') === 'button') {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+
+    function restoreDimmedHostRows(root) {
+      var dimmed = (root || document).querySelectorAll('[data-orca-vnc-dimmed-bg]');
+      for (var i = 0; i < dimmed.length; i++) {
+        dimmed[i].style.backgroundColor = dimmed[i].getAttribute('data-orca-vnc-dimmed-bg') || '';
+        dimmed[i].removeAttribute('data-orca-vnc-dimmed-bg');
+      }
+    }
+
     function syncSidebar(config) {
       var sidebarEl = findSidebarContainer(config);
       if (!sidebarEl) return;
 
-      // Find existing tab rows via their sibling close button inside the sidebar.
+      // Find outer host tab <Pressable role="button"> rows (NOT their inner MotionView).
       var allButtons = sidebarEl.querySelectorAll('[role="button"]');
-      var tabRowWrappers = [];
+      var hostTabRows = [];
       for (var i = 0; i < allButtons.length; i++) {
         var btn = allButtons[i];
         if (btn.getAttribute('data-orca-vnc-compat')) continue;
         if (!isCloseTabButton(btn, config)) continue;
-        var wrapper = btn.parentElement;
-        if (wrapper && tabRowWrappers.indexOf(wrapper) === -1) {
-          tabRowWrappers.push(wrapper);
+        var rowBtn = findOuterSidebarRowButton(btn, sidebarEl);
+        if (rowBtn && hostTabRows.indexOf(rowBtn) === -1) {
+          hostTabRows.push(rowBtn);
         }
       }
 
-      // Bind click-away deactivation on every non-VNC tab row in the sidebar.
-      for (var j = 0; j < tabRowWrappers.length; j++) {
-        var w = tabRowWrappers[j];
-        if (w.getAttribute('data-orca-vnc-hostrow-bound') !== '1') {
-          w.setAttribute('data-orca-vnc-hostrow-bound', '1');
-          w.addEventListener('click', function (ev) {
-            if (!activeConfig || activeConfig.vncActive !== '1') return;
-            var target = ev.target;
-            if (target && target.closest && target.closest('[data-orca-vnc-compat]')) return;
-            postEvent({ action: 'deactivateVnc' });
-          }, true);
+      // Fallback for workspaces whose only tab has no close button (e.g. a Bot Home chat).
+      // Note: React Native Web omits aria-selected on <button role="button"> rows, so detect the
+      // active host row by its non-transparent MotionView highlight fill (or aria-selected="true").
+      if (hostTabRows.length === 0) {
+        var selectedCandidates = [];
+        for (var s = 0; s < allButtons.length; s++) {
+          var sb = allButtons[s];
+          if (sb.getAttribute('data-orca-vnc-compat')) continue;
+          if (norm(sb.textContent) === config.newTabTitle) continue;
+          if (!norm(sb.getAttribute('aria-label'))) continue;
+          var sbInner = sb.firstElementChild;
+          var sbBg = sbInner ? getComputedStyle(sbInner).backgroundColor : '';
+          var hasActiveFill = Boolean(sbBg && sbBg !== 'transparent' && sbBg !== 'rgba(0, 0, 0, 0)');
+          if (sb.getAttribute('aria-selected') === 'true' || hasActiveFill) {
+            selectedCandidates.push(sb);
+          }
         }
+        if (selectedCandidates.length > 0) {
+          hostTabRows.push(selectedCandidates[selectedCandidates.length - 1]);
+        }
+      }
+
+      var anchorRow = hostTabRows[hostTabRows.length - 1] || null;
+      var listParent = anchorRow ? anchorRow.parentElement : null;
+
+      // Also collect sibling host tab rows (e.g. Bot Home tab or split pane rows without ×).
+      if (listParent) {
+        var children = listParent.children;
+        for (var c = 0; c < children.length; c++) {
+          var child = children[c];
+          if (child.getAttribute('data-orca-vnc-compat')) continue;
+          if (
+            child.getAttribute('role') === 'button' &&
+            norm(child.getAttribute('aria-label')) &&
+            hostTabRows.indexOf(child) === -1
+          ) {
+            hostTabRows.push(child);
+          }
+        }
+      }
+
+      // Bind a single capture listener on the sidebar container so tapping any host tab row
+      // (with or without a close button, including Bot Home and Older rows) deactivates VNC.
+      if (sidebarEl.getAttribute('data-orca-vnc-sidebar-bound') !== '1') {
+        sidebarEl.setAttribute('data-orca-vnc-sidebar-bound', '1');
+        sidebarEl.addEventListener('click', function (ev) {
+          if (!activeConfig || activeConfig.vncActive !== '1') return;
+          var target = ev.target;
+          if (!target || !target.closest) return;
+          if (target.closest('[data-orca-vnc-compat]')) return;
+          var clickedBtn = target.closest('[role="button"]');
+          if (!clickedBtn || !sidebarEl.contains(clickedBtn)) return;
+          if (norm(clickedBtn.textContent) === activeConfig.newTabTitle) return;
+          if (isCloseTabButton(clickedBtn, activeConfig)) return;
+          if (clickedBtn.getAttribute('aria-expanded') !== null) return;
+          if (!norm(clickedBtn.getAttribute('aria-label'))) return;
+          // Exclude Places rows (Source control / Files / Checks / Items) unless it's a host tab row.
+          var hasCloseChild = false;
+          var nestedBtns = clickedBtn.querySelectorAll('[role="button"]');
+          for (var nb = 0; nb < nestedBtns.length; nb++) {
+            if (isCloseTabButton(nestedBtns[nb], activeConfig)) {
+              hasCloseChild = true;
+              break;
+            }
+          }
+          var isDirectListChild =
+            clickedBtn.parentElement &&
+            clickedBtn.parentElement.getAttribute('data-orca-vnc-list-parent') === '1';
+          if (hasCloseChild || isDirectListChild) {
+            postEvent({ action: 'deactivateVnc' });
+          }
+        }, true);
       }
 
       var existingRow = sidebarEl.querySelector('[data-orca-vnc-compat="sidebar-row"]');
       if (config.vncOpen !== '1') {
+        restoreDimmedHostRows(sidebarEl);
         if (existingRow && existingRow.parentNode) existingRow.parentNode.removeChild(existingRow);
         return;
       }
 
-      var anchorWrapper = tabRowWrappers[tabRowWrappers.length - 1];
-      if (!anchorWrapper || !anchorWrapper.parentElement) return;
-      var listParent = anchorWrapper.parentElement;
+      if (!anchorRow || !listParent) return;
+      listParent.setAttribute('data-orca-vnc-list-parent', '1');
 
       if (!existingRow) {
         var row = document.createElement('div');
         row.setAttribute('data-orca-vnc-compat', 'sidebar-row');
         row.style.display = 'flex';
         row.style.alignItems = 'center';
-        row.style.minHeight = '40px';
-        row.style.padding = '6px 8px 6px 12px';
+        row.style.minHeight = '44px';
+        row.style.padding = '6px 4px 6px 12px';
         row.style.borderRadius = '10px';
         row.style.marginTop = '2px';
         row.style.cursor = 'pointer';
@@ -569,14 +724,18 @@ enum MobileWebShellVncCompat {
         pickArea.setAttribute('aria-label', config.vncLabel);
         pickArea.style.flex = '1';
         pickArea.style.minWidth = '0';
+        pickArea.style.minHeight = '32px';
         pickArea.style.display = 'flex';
         pickArea.style.alignItems = 'center';
-        pickArea.style.gap = '10px';
+        pickArea.style.gap = '12px';
 
         var iconWrap = document.createElement('span');
         iconWrap.style.display = 'inline-flex';
+        iconWrap.style.width = '20px';
+        iconWrap.style.alignItems = 'center';
+        iconWrap.style.justifyContent = 'center';
         iconWrap.style.flexShrink = '0';
-        iconWrap.appendChild(makeMonitorSvg(16, 'currentColor'));
+        iconWrap.appendChild(makeMonitorSvg(18, 'currentColor'));
 
         var textCol = document.createElement('div');
         textCol.style.minWidth = '0';
@@ -586,8 +745,8 @@ enum MobileWebShellVncCompat {
         var titleEl = document.createElement('div');
         titleEl.setAttribute('data-orca-vnc-compat', 'sidebar-title');
         titleEl.textContent = config.vncLabel;
-        titleEl.style.fontSize = '14px';
-        titleEl.style.fontWeight = '500';
+        titleEl.style.fontSize = '15px';
+        titleEl.style.fontWeight = '400';
         titleEl.style.textAlign = 'left';
         titleEl.style.overflow = 'hidden';
         titleEl.style.textOverflow = 'ellipsis';
@@ -606,25 +765,35 @@ enum MobileWebShellVncCompat {
 
         pickArea.appendChild(iconWrap);
         pickArea.appendChild(textCol);
+        pickArea.addEventListener('pointerdown', function () {
+          row.style.opacity = '0.65';
+        });
+        var clearRowOpacity = function () {
+          row.style.opacity = '';
+        };
+        pickArea.addEventListener('pointerup', clearRowOpacity);
+        pickArea.addEventListener('pointercancel', clearRowOpacity);
+        pickArea.addEventListener('pointerleave', clearRowOpacity);
         pickArea.addEventListener('click', function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
           postEvent({ action: 'activateVnc' });
+          closeSlideOverSidebar(sidebarEl, activeConfig);
         });
 
         var closeBtn = document.createElement('div');
         closeBtn.setAttribute('role', 'button');
         closeBtn.setAttribute('aria-label', config.closeVncLabel);
         closeBtn.textContent = '×';
-        closeBtn.style.width = '28px';
-        closeBtn.style.height = '28px';
+        closeBtn.style.width = '36px';
+        closeBtn.style.height = '36px';
         closeBtn.style.display = 'flex';
         closeBtn.style.alignItems = 'center';
         closeBtn.style.justifyContent = 'center';
         closeBtn.style.fontSize = '18px';
         closeBtn.style.opacity = '0.55';
         closeBtn.style.flexShrink = '0';
-        closeBtn.style.borderRadius = '6px';
+        closeBtn.style.borderRadius = '999px';
         closeBtn.addEventListener('click', function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
@@ -633,12 +802,18 @@ enum MobileWebShellVncCompat {
 
         row.appendChild(pickArea);
         row.appendChild(closeBtn);
-        if (anchorWrapper.nextSibling) {
-          listParent.insertBefore(row, anchorWrapper.nextSibling);
+        if (anchorRow.nextSibling) {
+          listParent.insertBefore(row, anchorRow.nextSibling);
         } else {
           listParent.appendChild(row);
         }
         existingRow = row;
+      } else if (existingRow.parentNode !== listParent) {
+        if (anchorRow.nextSibling) {
+          listParent.insertBefore(existingRow, anchorRow.nextSibling);
+        } else {
+          listParent.appendChild(existingRow);
+        }
       }
 
       var hostSpan = existingRow.querySelector('[data-orca-vnc-compat="sidebar-host"]');
@@ -646,10 +821,30 @@ enum MobileWebShellVncCompat {
         hostSpan.textContent = config.boundHostLabel || '';
         hostSpan.style.display = config.boundHostLabel ? 'block' : 'none';
       }
-      var fg = sampleTextColor(anchorWrapper);
+      var fg = sampleTextColor(anchorRow);
       existingRow.style.color = fg;
       existingRow.style.backgroundColor =
         config.vncActive === '1' ? 'rgba(128, 128, 128, 0.16)' : 'transparent';
+
+      // Keep active highlight exclusive: when VNC is active, dim any host row's selected fill.
+      if (config.vncActive === '1') {
+        for (var hr = 0; hr < hostTabRows.length; hr++) {
+          var hostRow = hostTabRows[hr];
+          var inner = hostRow.firstElementChild;
+          if (!inner) continue;
+          var computedBg = getComputedStyle(inner).backgroundColor;
+          var isHighlighted = Boolean(
+            hostRow.getAttribute('aria-selected') === 'true' ||
+            (computedBg && computedBg !== 'transparent' && computedBg !== 'rgba(0, 0, 0, 0)')
+          );
+          if (isHighlighted && inner.getAttribute('data-orca-vnc-dimmed-bg') === null) {
+            inner.setAttribute('data-orca-vnc-dimmed-bg', inner.style.backgroundColor || '');
+            inner.style.backgroundColor = 'transparent';
+          }
+        }
+      } else {
+        restoreDimmedHostRows(sidebarEl);
+      }
     }
 
     function detectOverlayBlocked(headerEl, config) {
@@ -712,6 +907,7 @@ enum MobileWebShellVncCompat {
     }
 
     function cleanupInjected() {
+      restoreDimmedHostRows(document);
       var hidden = document.querySelectorAll('[data-orca-vnc-hidden="1"]');
       for (var h = 0; h < hidden.length; h++) {
         hidden[h].style.visibility = '';
@@ -732,7 +928,7 @@ enum MobileWebShellVncCompat {
         var tabsBtn = findTabCountButton(activeConfig);
         var headerEl = findSessionHeaderContainer(tabsBtn);
         observeHeader(headerEl);
-        updateTabCountBadge(tabsBtn, activeConfig.vncOpen === '1');
+        updateTabCountBadge(tabsBtn, activeConfig.vncOpen === '1', activeConfig);
         bindMoreButton(headerEl, activeConfig);
         syncHeaderTitleOverlay(headerEl, activeConfig);
         syncSidebar(activeConfig);
@@ -753,8 +949,9 @@ enum MobileWebShellVncCompat {
       observer.observe(document.body, {
         childList: true,
         subtree: true,
+        characterData: true,
         attributes: true,
-        attributeFilter: ['style', 'aria-label', 'aria-hidden', 'aria-modal']
+        attributeFilter: ['style', 'aria-label', 'aria-hidden', 'aria-modal', 'aria-selected']
       });
       window.addEventListener('resize', scheduleSync);
       window.addEventListener('transitionend', scheduleSync, true);

@@ -19,6 +19,8 @@ export type CompatVncConfig = {
   readonly closeTabSuffix: string
   readonly closeVncLabel: string
   readonly dismissDrawerLabel: string
+  readonly backToPrefix: string
+  readonly backToSuffix: string
   readonly vncOpen: '1' | '0'
   readonly vncActive: '1' | '0'
   readonly boundHostLabel: string
@@ -120,6 +122,10 @@ export function resolveCompatVncConfig(args: {
     args.t('session.tabsSheet.closeTab', 'Close {{title}}', { title: TITLE_SENTINEL }),
     TITLE_SENTINEL
   )
+  const backToParts = splitTemplate(
+    args.t('session.sidebar.backTo', 'Back to {{title}}', { title: TITLE_SENTINEL }),
+    TITLE_SENTINEL
+  )
   const vncLabel = args.t('session.sheets.vnc', 'VNC')
 
   return {
@@ -136,6 +142,8 @@ export function resolveCompatVncConfig(args: {
     closeTabSuffix: closeTabParts.suffix,
     closeVncLabel: args.t('session.tabsSheet.closeTab', 'Close {{title}}', { title: vncLabel }),
     dismissDrawerLabel: args.t('components.mountedBottomDrawer.dismissDrawer', 'Dismiss drawer'),
+    backToPrefix: backToParts.prefix,
+    backToSuffix: backToParts.suffix,
     vncOpen: args.vncOpen ? '1' : '0',
     vncActive: args.vncActive ? '1' : '0',
     boundHostLabel: args.boundHostLabel ?? '',
