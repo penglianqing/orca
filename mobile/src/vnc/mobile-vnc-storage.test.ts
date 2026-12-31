@@ -3,12 +3,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearMobileVncUrl,
   closeOpenMobileVncUrl,
+  consumePendingMobileVncOpen,
   getOpenMobileVncUrl,
+  listMobileVncBindings,
   mobileVncWorkspaceKey,
+  parseMobileVncWorkspaceKey,
   readMobileVncUrl,
   resetOpenMobileVncTabsForTests,
   saveMobileVncUrl,
-  setOpenMobileVncUrl
+  setOpenMobileVncUrl,
+  setPendingMobileVncOpen,
+  subscribeMobileVncBindings
 } from './mobile-vnc-storage'
 
 const store = vi.hoisted(() => new Map<string, string>())
@@ -21,7 +26,10 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     },
     removeItem: async (key: string) => {
       store.delete(key)
-    }
+    },
+    getAllKeys: async () => [...store.keys()],
+    multiGet: async (keys: readonly string[]) =>
+      keys.map((key): [string, string | null] => [key, store.get(key) ?? null])
   }
 }))
 
@@ -90,5 +98,77 @@ describe('mobile-vnc-storage', () => {
     closeOpenMobileVncUrl(ws)
     expect(getOpenMobileVncUrl(ws)).toBeNull()
     expect(await readMobileVncUrl(ws)).toBe('https://vnc.example.com/desktop')
+  })
+
+  it('lists all valid bound workspaces with host scoping and round-trips encoded keys', async () => {
+    const macWs = { hostId: 'host-1', executionHost: undefined, worktreeId: 'wt-orca' }
+    const cpuWs = { hostId: 'host-1', executionHost: 'runtime:cpu-1', worktreeId: 'folder:codex' }
+    const otherHostWs = { hostId: 'host-2', executionHost: undefined, worktreeId: 'wt-other' }
+
+    expect(parseMobileVncWorkspaceKey(mobileVncWorkspaceKey(macWs))).toEqual(macWs)
+    expect(parseMobileVncWorkspaceKey(mobileVncWorkspaceKey(cpuWs))).toEqual(cpuWs)
+    expect(parseMobileVncWorkspaceKey('unrelated.key')).toBeNull()
+
+    await saveMobileVncUrl(macWs, 'https://mac.example.com:33000/?type=vnc')
+    await saveMobileVncUrl(cpuWs, 'https://cpu.example.com/desktop')
+    await saveMobileVncUrl(otherHostWs, 'https://other.example.com/vnc')
+    await AsyncStorage.setItem('unrelated.pref', 'true')
+    await AsyncStorage.setItem(
+      mobileVncWorkspaceKey({ hostId: 'host-1', worktreeId: 'wt-bad' }),
+      'javascript:alert(1)'
+    )
+
+    const host1Bindings = await listMobileVncBindings('host-1')
+    expect(host1Bindings).toHaveLength(2)
+    expect(host1Bindings.map((b) => ({
+      hostId: b.hostId,
+      executionHost: b.executionHost,
+      worktreeId: b.worktreeId,
+      hostLabel: b.hostLabel
+    }))).toEqual([
+      {
+        hostId: 'host-1',
+        executionHost: undefined,
+        worktreeId: 'wt-orca',
+        hostLabel: 'mac.example.com'
+      },
+      {
+        hostId: 'host-1',
+        executionHost: 'runtime:cpu-1',
+        worktreeId: 'folder:codex',
+        hostLabel: 'cpu.example.com'
+      }
+    ])
+
+    const allBindings = await listMobileVncBindings()
+    expect(allBindings).toHaveLength(3)
+  })
+
+  it('notifies subscribers immediately on save and clear, and consumes pending opens once', async () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeMobileVncBindings(listener)
+
+    const ws1 = { hostId: 'host-1', worktreeId: 'wt-1' }
+    const ws2 = { hostId: 'host-1', worktreeId: 'wt-2' }
+
+    await saveMobileVncUrl(ws1, 'https://vnc.example.com/a')
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    await clearMobileVncUrl(ws1)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    unsubscribe()
+    await saveMobileVncUrl(ws2, 'https://vnc.example.com/b')
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    setPendingMobileVncOpen(ws2)
+    expect(consumePendingMobileVncOpen(ws2)).toBe(true)
+    // One-shot: second consume must not re-trigger.
+    expect(consumePendingMobileVncOpen(ws2)).toBe(false)
+
+    // Navigating to a different workspace clears any stale pending open.
+    setPendingMobileVncOpen(ws2)
+    expect(consumePendingMobileVncOpen(ws1)).toBe(false)
+    expect(consumePendingMobileVncOpen(ws2)).toBe(false)
   })
 })

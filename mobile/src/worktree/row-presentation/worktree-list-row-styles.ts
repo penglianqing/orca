@@ -165,5 +165,39 @@ export const worktreeListRowStylesSheet = themedStyleSheet((colors) => ({
     marginLeft: 'auto',
     fontSize: typography.metaSize,
     color: colors.textMuted
+  },
+  vncShortcutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 6,
+    marginLeft: -6,
+    borderRadius: radii.control,
+    minHeight: 24,
+    borderLeftWidth: 2,
+    borderLeftColor: 'transparent'
+  },
+  vncShortcutRowActive: {
+    backgroundColor: 'rgba(56, 139, 253, 0.22)',
+    borderLeftColor: colors.accentBlue
+  },
+  vncShortcutRowPressed: {
+    opacity: feedback.pressedOpacity
+  },
+  vncShortcutLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: colors.textSecondary
+  },
+  vncShortcutLabelActive: {
+    fontWeight: '600',
+    color: colors.textPrimary
+  },
+  vncShortcutHost: {
+    flex: 1,
+    fontSize: 11,
+    color: colors.textMuted
   }
 }))

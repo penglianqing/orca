@@ -20,6 +20,13 @@ function loadVncCompatScript(): string {
 type VncCompatEvent =
   | { action: 'openVnc' | 'activateVnc' | 'deactivateVnc' | 'closeVnc' | 'openVncMenu' }
   | {
+      action: 'openWorkspaceVnc'
+      workspaceKey: string
+      hostId: string
+      executionHost: string
+      worktreeId: string
+    }
+  | {
       action: 'layout'
       left: number
       top: number
@@ -54,6 +61,10 @@ function setRect(el: Element, rect: { left: number; top: number; width: number; 
 
 const ZH_BASE_CONFIG: CompatVncConfig = {
   enabled: '1',
+  inSession: '1',
+  hostId: 'host-1',
+  activeWorkspaceKey: 'orca.mobile.vnc.url.v1:host-1::wt-alpha',
+  boundWorkspacesJson: '[]',
   newTabTitle: '新标签页',
   browserLabel: '浏览器',
   terminalLabel: '终端',
@@ -72,6 +83,86 @@ const ZH_BASE_CONFIG: CompatVncConfig = {
   vncActive: '1',
   boundHostLabel: 'vnc.example.com',
   workspaceName: 'WorkspaceA'
+}
+
+function attachMockFiber(el: Element, fiber: Record<string, unknown>) {
+  Object.defineProperty(el, '__reactFiber$test123', {
+    configurable: true,
+    enumerable: true,
+    value: fiber
+  })
+}
+
+function buildLeftWorkspaceRow(args: {
+  name: string
+  subtitle: string
+  worktreeId: string
+  executionHost?: string
+  botFacts?: boolean
+  agentTitle?: string
+  onRowClick?: () => void
+  onAgentClick?: () => void
+}) {
+  const row = document.createElement('div')
+  row.setAttribute('tabindex', '0')
+  row.style.display = 'flex'
+  row.style.flexDirection = 'row'
+  setRect(row, { left: 0, top: 200, width: 260, height: 64 })
+  if (args.onRowClick) {
+    row.addEventListener('click', args.onRowClick)
+  }
+
+  const indicator = document.createElement('div')
+  setRect(indicator, { left: 8, top: 208, width: 16, height: 16 })
+  row.appendChild(indicator)
+
+  const main = document.createElement('div')
+  setRect(main, { left: 28, top: 204, width: 220, height: 56 })
+
+  const title = document.createElement('div')
+  title.textContent = args.name
+  main.appendChild(title)
+
+  const meta = document.createElement('div')
+  meta.textContent = args.subtitle
+  main.appendChild(meta)
+
+  const rowFiber = {
+    memoizedProps: {
+      item: {
+        worktreeId: args.worktreeId,
+        hostId: args.executionHost,
+        displayName: args.name
+      },
+      view: args.botFacts ? { botFacts: { line: {} } } : {}
+    },
+    return: null
+  }
+  attachMockFiber(row, { memoizedProps: {}, return: rowFiber })
+
+  let agentBtn: HTMLDivElement | null = null
+  if (args.agentTitle) {
+    agentBtn = document.createElement('div')
+    agentBtn.setAttribute('role', 'button')
+    agentBtn.setAttribute('tabindex', '0')
+    agentBtn.textContent = args.agentTitle
+    setRect(agentBtn, { left: 28, top: 238, width: 210, height: 20 })
+    if (args.onAgentClick) {
+      agentBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        args.onAgentClick?.()
+      })
+    }
+    attachMockFiber(agentBtn, {
+      memoizedProps: { agent: { paneKey: 'chat:agent-1' } },
+      return: rowFiber
+    })
+    main.appendChild(agentBtn)
+  }
+
+  row.appendChild(main)
+  document.body.appendChild(row)
+  return { row, main, agentBtn }
 }
 
 function buildHeaderDom(args: { count: number; ariaLabel: string }) {
@@ -340,5 +431,220 @@ describe('MobileWebShellVncCompat DOM script', () => {
     compat.configure({ ...ZH_BASE_CONFIG, vncOpen: '0', vncActive: '0' })
     expect(countText.nodeValue).toBe('1')
     expect(scrollContent.querySelector('[data-orca-vnc-compat="sidebar-row"]')).toBeNull()
+  })
+
+  it('injects left-sidebar VNC child rows only for bound workspaces (local & remote), skips bots/unbound, and removes on unbind', () => {
+    events.length = 0
+    const orcaKey = 'orca.mobile.vnc.url.v1:host-1::wt-orca'
+    const cpuKey = 'orca.mobile.vnc.url.v1:host-1:runtime%3Acpu-1:wt-codex'
+
+    const macRow = buildLeftWorkspaceRow({
+      name: 'Orca',
+      subtitle: 'Local Mac',
+      worktreeId: 'wt-orca',
+      agentTitle: 'Agent task'
+    })
+    const cpuRow = buildLeftWorkspaceRow({
+      name: 'codex_workspace',
+      subtitle: 'cpu',
+      worktreeId: 'wt-codex',
+      executionHost: 'runtime:cpu-1'
+    })
+    const unboundRow = buildLeftWorkspaceRow({
+      name: 'Notes',
+      subtitle: 'Local Mac',
+      worktreeId: 'wt-unbound'
+    })
+    const botRow = buildLeftWorkspaceRow({
+      name: 'Assistant Bot',
+      subtitle: 'Idle',
+      worktreeId: 'wt-orca',
+      botFacts: true
+    })
+
+    const boundWorkspaces = [
+      {
+        key: orcaKey,
+        hostId: 'host-1',
+        executionHost: '',
+        worktreeId: 'wt-orca',
+        hostLabel: 'mac.example.com'
+      },
+      {
+        key: cpuKey,
+        hostId: 'host-1',
+        executionHost: 'runtime:cpu-1',
+        worktreeId: 'wt-codex',
+        hostLabel: 'cpu.example.com'
+      }
+    ]
+
+    compat.configure({
+      ...ZH_BASE_CONFIG,
+      activeWorkspaceKey: orcaKey,
+      vncOpen: '1',
+      vncActive: '1',
+      boundWorkspacesJson: JSON.stringify(boundWorkspaces)
+    })
+
+    const macVnc = macRow.main.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]') as HTMLElement
+    const cpuVnc = cpuRow.main.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]') as HTMLElement
+    expect(macVnc).not.toBeNull()
+    expect(cpuVnc).not.toBeNull()
+    expect(macVnc.textContent).toContain('VNC')
+    expect(macVnc.textContent).toContain('mac.example.com')
+    expect(macVnc.getAttribute('data-orca-vnc-active')).toBe('1')
+    expect(macVnc.style.backgroundColor).toContain('rgba(56, 139, 253')
+
+    expect(cpuVnc.textContent).toContain('VNC')
+    expect(cpuVnc.textContent).toContain('cpu.example.com')
+    expect(cpuVnc.getAttribute('data-orca-vnc-active')).toBe('0')
+    expect(cpuVnc.style.backgroundColor).toBe('transparent')
+
+    // Unbound workspace and Bot row must NEVER get a VNC child row.
+    expect(unboundRow.row.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]')).toBeNull()
+    expect(botRow.row.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]')).toBeNull()
+    // Existing agent child row stays intact.
+    expect(macRow.agentBtn?.isConnected).toBe(true)
+
+    // Unbind cpu workspace -> its VNC child row disappears immediately while Orca stays.
+    compat.configure({
+      ...ZH_BASE_CONFIG,
+      activeWorkspaceKey: orcaKey,
+      vncOpen: '1',
+      vncActive: '0',
+      boundWorkspacesJson: JSON.stringify([boundWorkspaces[0]])
+    })
+    expect(macRow.main.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]')?.getAttribute('data-orca-vnc-active')).toBe('0')
+    expect(cpuRow.main.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]')).toBeNull()
+
+    // Unbind all -> all left-sidebar VNC rows removed.
+    compat.configure({
+      ...ZH_BASE_CONFIG,
+      activeWorkspaceKey: orcaKey,
+      vncOpen: '0',
+      vncActive: '0',
+      boundWorkspacesJson: '[]'
+    })
+    expect(document.querySelectorAll('[data-orca-vnc-compat="workspace-vnc-row"]')).toHaveLength(0)
+  })
+
+  it('handles same-workspace tap without re-clicking parent row, and cross-workspace 1-tap with parent navigation', () => {
+    events.length = 0
+    const orcaKey = 'orca.mobile.vnc.url.v1:host-1::wt-orca'
+    const botKey = 'orca.mobile.vnc.url.v1:host-1::folder%3Abot-1'
+    const onOrcaClick = vi.fn()
+    const onAgentClick = vi.fn()
+
+    const macRow = buildLeftWorkspaceRow({
+      name: 'Orca',
+      subtitle: 'Local Mac',
+      worktreeId: 'wt-orca',
+      agentTitle: 'Agent task',
+      onRowClick: onOrcaClick,
+      onAgentClick
+    })
+
+    const boundJson = JSON.stringify([
+      {
+        key: orcaKey,
+        hostId: 'host-1',
+        executionHost: '',
+        worktreeId: 'wt-orca',
+        hostLabel: 'mac.example.com'
+      }
+    ])
+
+    // Currently on Bot chat -> tapping Orca's VNC row emits openWorkspaceVnc AND triggers Orca navigation click.
+    compat.configure({
+      ...ZH_BASE_CONFIG,
+      activeWorkspaceKey: botKey,
+      vncOpen: '0',
+      vncActive: '0',
+      boundWorkspacesJson: boundJson
+    })
+    const macVnc = macRow.main.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]') as HTMLElement
+    macVnc.click()
+    expect(events).toContainEqual({
+      action: 'openWorkspaceVnc',
+      workspaceKey: orcaKey,
+      hostId: 'host-1',
+      executionHost: '',
+      worktreeId: 'wt-orca'
+    })
+    expect(onOrcaClick).toHaveBeenCalledTimes(1)
+
+    // Now on Orca (with VNC closed/inactive) -> tapping Orca's VNC row emits openWorkspaceVnc WITHOUT re-clicking parent row.
+    events.length = 0
+    compat.configure({
+      ...ZH_BASE_CONFIG,
+      activeWorkspaceKey: orcaKey,
+      vncOpen: '1',
+      vncActive: '0',
+      boundWorkspacesJson: boundJson
+    })
+    macVnc.click()
+    expect(events).toContainEqual({
+      action: 'openWorkspaceVnc',
+      workspaceKey: orcaKey,
+      hostId: 'host-1',
+      executionHost: '',
+      worktreeId: 'wt-orca'
+    })
+    expect(onOrcaClick).toHaveBeenCalledTimes(1)
+
+    // While Orca VNC is active, tapping Orca's existing agent child row deactivates VNC and still fires onAgentClick!
+    events.length = 0
+    compat.configure({
+      ...ZH_BASE_CONFIG,
+      activeWorkspaceKey: orcaKey,
+      vncOpen: '1',
+      vncActive: '1',
+      boundWorkspacesJson: boundJson
+    })
+    macRow.agentBtn!.click()
+    expect(events.some((e) => e.action === 'deactivateVnc')).toBe(true)
+    expect(onAgentClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders left-sidebar VNC child rows on host list screen (inSession=0) without injecting session chrome', () => {
+    events.length = 0
+    const orcaKey = 'orca.mobile.vnc.url.v1:host-1::wt-orca'
+    const onOrcaClick = vi.fn()
+    const macRow = buildLeftWorkspaceRow({
+      name: 'Orca',
+      subtitle: 'Local Mac',
+      worktreeId: 'wt-orca',
+      onRowClick: onOrcaClick
+    })
+
+    compat.configure({
+      ...ZH_BASE_CONFIG,
+      inSession: '0',
+      activeWorkspaceKey: '',
+      vncOpen: '0',
+      vncActive: '0',
+      boundWorkspacesJson: JSON.stringify([
+        {
+          key: orcaKey,
+          hostId: 'host-1',
+          executionHost: '',
+          worktreeId: 'wt-orca',
+          hostLabel: 'mac.example.com'
+        }
+      ])
+    })
+
+    const macVnc = macRow.main.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]') as HTMLElement
+    expect(macVnc).not.toBeNull()
+    macVnc.click()
+    expect(events).toContainEqual({
+      action: 'openWorkspaceVnc',
+      workspaceKey: orcaKey,
+      hostId: 'host-1',
+      executionHost: '',
+      worktreeId: 'wt-orca'
+    })
+    expect(onOrcaClick).toHaveBeenCalledTimes(1)
   })
 })

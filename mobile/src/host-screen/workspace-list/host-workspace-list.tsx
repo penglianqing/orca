@@ -56,6 +56,15 @@ import { useLineageFolds } from '../../home/list-style/use-lineage-folds'
 import { useActiveWorktreeScroll } from '../../hooks/use-active-worktree-scroll'
 import { dragDismissesKeyboard } from '../../platform/keyboard/drag-dismisses-keyboard'
 import { SearchScroll } from '../../components/list/SearchScroll'
+import {
+  mobileVncWorkspaceKey,
+  requestDeactivateMobileVnc,
+  setPendingMobileVncOpen
+} from '../../vnc/mobile-vnc-storage'
+import {
+  useActiveMobileVncWorkspaceKey,
+  useMobileVncBindings
+} from '../../vnc/use-mobile-vnc-bindings'
 
 // Past this, grey rows say too little: the list says in words that it is still loading.
 const LATE_ANSWER_MS = 5_000
@@ -185,9 +194,41 @@ export function HostWorkspaceList({
     []
   )
   const toggleRowPin = useCallback((row: Worktree) => rowWrites.current.togglePin(row), [])
+  const { byWorkspaceKey: vncBindingsByKey } = useMobileVncBindings(hostId)
+  const activeVncWorkspaceKey = useActiveMobileVncWorkspaceKey()
+  const vncKeyOf = useCallback(
+    (row: Worktree): string | null => {
+      if (!hostId) {
+        return null
+      }
+      const executionHost = row.hostId?.startsWith('runtime:') ? row.hostId : undefined
+      return mobileVncWorkspaceKey({ hostId, executionHost, worktreeId: row.worktreeId })
+    },
+    [hostId]
+  )
+  const vncHostLabelOf = useCallback(
+    (row: Worktree): string | null => {
+      const key = vncKeyOf(row)
+      return key ? (vncBindingsByKey.get(key)?.hostLabel ?? null) : null
+    },
+    [vncBindingsByKey, vncKeyOf]
+  )
+  const isVncActiveOf = useCallback(
+    (row: Worktree): boolean => {
+      if (!activeVncWorkspaceKey) {
+        return false
+      }
+      return vncKeyOf(row) === activeVncWorkspaceKey
+    },
+    [activeVncWorkspaceKey, vncKeyOf]
+  )
   // Opening a workspace reads its flag, as arriving at it on the desktop does.
   const openRow = useCallback(
     (row: Worktree, paneKey?: string) => {
+      const rowVncKey = vncKeyOf(row)
+      if (rowVncKey && activeVncWorkspaceKey === rowVncKey) {
+        requestDeactivateMobileVnc(rowVncKey)
+      }
       openWorktreeSession(
         row,
         paneKey,
@@ -196,7 +237,28 @@ export function HostWorkspaceList({
           : undefined
       )
     },
-    [isReadOnly, openWorktreeSession]
+    [activeVncWorkspaceKey, isReadOnly, openWorktreeSession, vncKeyOf]
+  )
+  const openRowVnc = useCallback(
+    (row: Worktree) => {
+      if (!hostId) {
+        return
+      }
+      const executionHost = row.hostId?.startsWith('runtime:') ? row.hostId : undefined
+      setPendingMobileVncOpen({ hostId, executionHost, worktreeId: row.worktreeId })
+      openWorktreeSession(
+        row,
+        undefined,
+        row.unread && !isReadOnly
+          ? () => rowWrites.current.setWorktreeUnread(row, false, 'arrival')
+          : undefined
+      )
+    },
+    [hostId, isReadOnly, openWorktreeSession]
+  )
+  const listExtraData = useMemo(
+    () => ({ colorScheme, vncBindingsByKey, activeVncWorkspaceKey }),
+    [activeVncWorkspaceKey, colorScheme, vncBindingsByKey]
   )
   const readRowAhead = useSessionReadAhead(controller, lineage.sections)
   const statusLive = connState === 'connected'
@@ -260,6 +322,9 @@ export function HostWorkspaceList({
                   onPress={openRow}
                   onLongPress={item.botHome === true ? undefined : setActionTarget}
                   onToggleLineage={isSearching ? undefined : toggleLineage}
+                  vncHostLabel={vncHostLabelOf(item)}
+                  vncActive={isVncActiveOf(item)}
+                  onVncPress={openRowVnc}
                   swipe={
                     swipeable(item, view)
                       ? {
@@ -300,6 +365,9 @@ export function HostWorkspaceList({
                 }
                 unsavedName={unsavedRename(renameDrafts, hostId, item)}
                 pairedHostId={hostId ?? null}
+                vncHostLabel={view.botFacts || view.botWorkspace ? null : vncHostLabelOf(item)}
+                vncActive={view.botFacts || view.botWorkspace ? false : isVncActiveOf(item)}
+                onVncPress={view.botFacts || view.botWorkspace ? undefined : openRowVnc}
                 // worktree.set resolves git worktrees only, so a folder workspace offers no swipe.
                 {...(swipeable(item, view)
                   ? {
@@ -329,6 +397,9 @@ export function HostWorkspaceList({
       agentActivityDisplayMode,
       openRow,
       readRowAhead,
+      openRowVnc,
+      vncHostLabelOf,
+      isVncActiveOf,
       statusLive,
       setActionTarget,
       isSearching,
@@ -409,7 +480,7 @@ export function HostWorkspaceList({
             ListFooterComponent={listState ?? undefined}
             ListFooterComponentStyle={!hasRows && { flexGrow: 1 }}
             sections={lineage.sections}
-            extraData={colorScheme}
+            extraData={listExtraData}
             {...activeWorktreeScroll.drawing}
             // Avoid Android blanking clipped subviews inside a display:none embedded sidebar on re-show.
             removeClippedSubviews={Platform.OS === 'android' && !embedded}

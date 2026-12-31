@@ -5,8 +5,20 @@ export type CompatVncWorkspace = MobileVncWorkspaceScope & {
   readonly workspaceName: string
 }
 
+export type CompatVncBoundWorkspace = {
+  readonly key: string
+  readonly hostId: string
+  readonly executionHost: string
+  readonly worktreeId: string
+  readonly hostLabel: string
+}
+
 export type CompatVncConfig = {
   readonly enabled: '1' | '0'
+  readonly inSession: '1' | '0'
+  readonly hostId: string
+  readonly activeWorkspaceKey: string
+  readonly boundWorkspacesJson: string
   readonly newTabTitle: string
   readonly browserLabel: string
   readonly terminalLabel: string
@@ -106,8 +118,25 @@ export function parseCompatVncWorkspaceFromHref(
   }
 }
 
+export function hasCompatVncPaneKey(href: string | null | undefined): boolean {
+  if (!href) {
+    return false
+  }
+  try {
+    const parsed = new URL(href, 'https://orca.local')
+    const paneKey = parsed.searchParams.get('paneKey')
+    return Boolean(paneKey && paneKey.trim().length > 0)
+  } catch {
+    return /[?&]paneKey=[^&]+/.test(href)
+  }
+}
+
 export function resolveCompatVncConfig(args: {
   readonly enabled: boolean
+  readonly inSession?: boolean
+  readonly hostId?: string
+  readonly activeWorkspaceKey?: string | null
+  readonly boundWorkspaces?: readonly CompatVncBoundWorkspace[]
   readonly vncOpen: boolean
   readonly vncActive: boolean
   readonly boundHostLabel: string | null
@@ -127,9 +156,16 @@ export function resolveCompatVncConfig(args: {
     TITLE_SENTINEL
   )
   const vncLabel = args.t('session.sheets.vnc', 'VNC')
+  const boundWorkspaces = args.boundWorkspaces ?? []
+  const inSession = args.inSession ?? args.enabled
+  const enabled = args.enabled || boundWorkspaces.length > 0
 
   return {
-    enabled: args.enabled ? '1' : '0',
+    enabled: enabled ? '1' : '0',
+    inSession: inSession ? '1' : '0',
+    hostId: args.hostId ?? '',
+    activeWorkspaceKey: args.activeWorkspaceKey ?? '',
+    boundWorkspacesJson: JSON.stringify(boundWorkspaces),
     newTabTitle: args.t('session.sheets.newTab', 'New tab'),
     browserLabel: args.t('session.sheets.browser', 'Browser'),
     terminalLabel: args.t('session.sheets.terminal', 'Terminal'),

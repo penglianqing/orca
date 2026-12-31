@@ -3,9 +3,13 @@ import type { MobileSessionGroups } from '../session/mobile-session-groups'
 import { useWorkspaceExecutionHost } from '../navigation/workspace-execution-host'
 import {
   clearMobileVncUrl,
+  clearPendingMobileVncOpen,
+  consumePendingMobileVncOpen,
+  mobileVncWorkspaceKey,
   readMobileVncUrl,
   saveMobileVncUrl,
   setOpenMobileVncUrl,
+  subscribePendingMobileVncOpen,
   type MobileVncWorkspaceScope
 } from './mobile-vnc-storage'
 import { createMobileLocalVncTab, mergeOpenLocalVncTab } from './mobile-vnc-tab'
@@ -37,23 +41,6 @@ export function useMobileSessionVnc(scope: MobileSessionVncScope) {
 
   const scopeKey = `${hostId}\0${executionHost ?? ''}\0${worktreeId}`
 
-  useEffect(() => {
-    let active = true
-    loadedScopeKeyRef.current = null
-    setBoundUrl(null)
-    setShowUrlSheet(false)
-    void readMobileVncUrl(workspaceScope).then((url) => {
-      if (!active) {
-        return
-      }
-      loadedScopeKeyRef.current = scopeKey
-      setBoundUrl(url)
-    })
-    return () => {
-      active = false
-    }
-  }, [scopeKey, workspaceScope])
-
   const openOrUpdateLocalVncTab = useCallback(
     (url: string) => {
       setOpenMobileVncUrl(workspaceScope, url)
@@ -65,6 +52,27 @@ export function useMobileSessionVnc(scope: MobileSessionVncScope) {
     },
     [sessionTabsRef, setSessionTabs, switchSessionTab, workspaceScope, worktreeId]
   )
+
+  useEffect(() => {
+    let active = true
+    loadedScopeKeyRef.current = null
+    setBoundUrl(null)
+    setShowUrlSheet(false)
+    const shouldAutoOpen = consumePendingMobileVncOpen(workspaceScope)
+    void readMobileVncUrl(workspaceScope).then((url) => {
+      if (!active) {
+        return
+      }
+      loadedScopeKeyRef.current = scopeKey
+      setBoundUrl(url)
+      if (shouldAutoOpen && url) {
+        openOrUpdateLocalVncTab(url)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [openOrUpdateLocalVncTab, scopeKey, workspaceScope])
 
   const handleNewTabVncPress = useCallback(() => {
     if (loadedScopeKeyRef.current === scopeKey) {
@@ -85,6 +93,17 @@ export function useMobileSessionVnc(scope: MobileSessionVncScope) {
       }
     })
   }, [openOrUpdateLocalVncTab, scopeKey, workspaceScope])
+
+  useEffect(() => {
+    const currentKey = mobileVncWorkspaceKey(workspaceScope)
+    return subscribePendingMobileVncOpen((targetKey) => {
+      if (targetKey !== currentKey) {
+        return
+      }
+      clearPendingMobileVncOpen()
+      handleNewTabVncPress()
+    })
+  }, [handleNewTabVncPress, workspaceScope])
 
   const openEditUrlSheet = useCallback(() => {
     setShowUrlSheet(true)

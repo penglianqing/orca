@@ -500,6 +500,20 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     switch action {
     case "openVnc", "activateVnc", "deactivateVnc", "closeVnc", "openVncMenu":
       sink?.documentCompatVncEvent(["action": action])
+    case "openWorkspaceVnc":
+      let workspaceKey = (dict["workspaceKey"] as? String) ?? ""
+      let hostId = (dict["hostId"] as? String) ?? ""
+      let executionHost = (dict["executionHost"] as? String) ?? ""
+      let worktreeId = (dict["worktreeId"] as? String) ?? ""
+      if !workspaceKey.isEmpty && !worktreeId.isEmpty {
+        sink?.documentCompatVncEvent([
+          "action": "openWorkspaceVnc",
+          "workspaceKey": workspaceKey,
+          "hostId": hostId,
+          "executionHost": executionHost,
+          "worktreeId": worktreeId,
+        ])
+      }
     case "layout":
       let left = (dict["left"] as? NSNumber)?.doubleValue ?? 0
       let top = (dict["top"] as? NSNumber)?.doubleValue ?? 0
@@ -600,7 +614,12 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
       MobileWebShellBridge.accepts(source, sessionId: appliedSessionId ?? ""),
       bridgeGate.accepts(byteCount: json.utf8.count)
     else { return }
+    let firstBridgeFrame = bridgeTarget.frame == nil
     bridgeTarget.arm(frame: message.frameInfo, originHost: origin.host)
+    if firstBridgeFrame {
+      applyCompatDrawingConfig()
+      applyCompatVncConfig()
+    }
     sink?.documentBridgeMessage(json)
   }
 

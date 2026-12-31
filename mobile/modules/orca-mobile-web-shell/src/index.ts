@@ -71,6 +71,10 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
   // iPad stock-bundle compat: injects per-workspace local VNC entry & tab state when connected to a stock desktop bundle.
   compatVncConfig?: {
     readonly enabled: '1' | '0'
+    readonly inSession: '1' | '0'
+    readonly hostId: string
+    readonly activeWorkspaceKey: string
+    readonly boundWorkspacesJson: string
     readonly newTabTitle: string
     readonly browserLabel: string
     readonly terminalLabel: string
@@ -93,6 +97,13 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
   onCompatVncEvent?: (
     event: NativeSyntheticEvent<
       | { action: 'openVnc' | 'activateVnc' | 'deactivateVnc' | 'closeVnc' | 'openVncMenu' }
+      | {
+          action: 'openWorkspaceVnc'
+          workspaceKey: string
+          hostId: string
+          executionHost: string
+          worktreeId: string
+        }
       | {
           action: 'layout'
           left: number

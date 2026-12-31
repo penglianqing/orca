@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   GitBranch,
+  Monitor,
   Pin,
   PinOff
 } from 'lucide-react-native'
@@ -81,6 +82,10 @@ type Props = {
   /** Swipe left pins or unpins it. */
   pinned?: boolean
   onTogglePin?: (item: Worktree) => void
+  /** Subtle host label for a workspace with a saved VNC URL; renders a 1-tap VNC child row when set. */
+  vncHostLabel?: string | null
+  vncActive?: boolean
+  onVncPress?: (item: Worktree) => void
 }
 
 function WorktreeListRowComponent({
@@ -103,7 +108,10 @@ function WorktreeListRowComponent({
   pairedHostId = null,
   onToggleRead,
   pinned = false,
-  onTogglePin
+  onTogglePin,
+  vncHostLabel,
+  vncActive = false,
+  onVncPress
 }: Props) {
   const colors = useMobileColors()
   const styles = useThemedStyles(worktreeListRowStylesSheet)
@@ -389,6 +397,34 @@ function WorktreeListRowComponent({
                   onAgentLongPress={openActions}
                   fullList={agentActivityDisplayMode === 'full'}
                 />
+              ) : null}
+              {!view.botWorkspace && vncHostLabel && onVncPress ? (
+                <Pressable
+                  testID="workspace-vnc-row"
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('session.sheets.vnc', 'VNC')} ${vncHostLabel}`}
+                  disabled={isReadOnly}
+                  style={({ pressed }) => [
+                    styles.vncShortcutRow,
+                    vncActive && styles.vncShortcutRowActive,
+                    pressed && styles.vncShortcutRowPressed
+                  ]}
+                  onPress={(event) => {
+                    event.stopPropagation()
+                    guardPress(() => onVncPress(item))()
+                  }}
+                >
+                  <Monitor size={12} color={vncActive ? colors.textPrimary : colors.textSecondary} />
+                  <Text
+                    style={[styles.vncShortcutLabel, vncActive && styles.vncShortcutLabelActive]}
+                    numberOfLines={1}
+                  >
+                    {t('session.sheets.vnc', 'VNC')}
+                  </Text>
+                  <Text style={styles.vncShortcutHost} numberOfLines={1}>
+                    {vncHostLabel}
+                  </Text>
+                </Pressable>
               ) : null}
               {count > 0 && onToggleLineage ? (
                 <Pressable

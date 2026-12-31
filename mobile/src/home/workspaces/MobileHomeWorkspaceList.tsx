@@ -27,6 +27,11 @@ import type { OrderHoldProps } from '../tabs/use-list-order-hold'
 import type { MobileLineageScope } from '../../worktree/agent-lineage/mobile-workspace-lineage'
 import { useSimpleWorkspaceList } from '../list-style/use-simple-workspace-list'
 import { dragDismissesKeyboard } from '../../platform/keyboard/drag-dismisses-keyboard'
+import {
+  mobileVncWorkspaceKey,
+  setPendingMobileVncOpen
+} from '../../vnc/mobile-vnc-storage'
+import { useMobileVncBindings } from '../../vnc/use-mobile-vnc-bindings'
 
 /** The desktop list's sections in Simple rows, over every shown computer's workspaces. */
 export function MobileHomeWorkspaceList(props: {
@@ -71,6 +76,38 @@ export function MobileHomeWorkspaceList(props: {
     [view.worktreeCardProperties, view.compactWorktreeCards, view.newCardStyle]
   )
   const { computerOf, isAway } = props
+  const { byWorkspaceKey: vncBindingsByKey } = useMobileVncBindings()
+  const vncHostLabelOf = useCallback(
+    (row: Worktree): string | null => {
+      const hostId = computerOf(row)
+      if (!hostId) {
+        return null
+      }
+      const executionHost = row.hostId?.startsWith('runtime:') ? row.hostId : undefined
+      return (
+        vncBindingsByKey.get(
+          mobileVncWorkspaceKey({ hostId, executionHost, worktreeId: row.worktreeId })
+        )?.hostLabel ?? null
+      )
+    },
+    [computerOf, vncBindingsByKey]
+  )
+  const openRowVnc = useCallback(
+    (row: Worktree, computerId?: string) => {
+      const hostId = computerId ?? computerOf(row)
+      if (!hostId) {
+        return
+      }
+      const executionHost = row.hostId?.startsWith('runtime:') ? row.hostId : undefined
+      setPendingMobileVncOpen({ hostId, executionHost, worktreeId: row.worktreeId })
+      onOpen(row, hostId)
+    },
+    [computerOf, onOpen]
+  )
+  const listExtraData = useMemo(
+    () => ({ colorScheme, vncBindingsByKey }),
+    [colorScheme, vncBindingsByKey]
+  )
   const openBotRow = useCallback(
     (row: Worktree, paneKey?: string) => onOpen(row, computerOf(row), paneKey),
     [onOpen, computerOf]
@@ -121,6 +158,8 @@ export function MobileHomeWorkspaceList(props: {
     isAway: props.isAway,
     groupByRepo,
     onOpen,
+    onOpenVnc: openRowVnc,
+    vncHostLabelOf,
     onOpenMenu: props.onOpenMenu,
     onDelete: props.onDelete,
     onToggleCollapsed,
@@ -133,7 +172,7 @@ export function MobileHomeWorkspaceList(props: {
         {...props.tabTitle.scrollProps}
         {...props.holdProps}
         sections={simpleList.sections}
-        extraData={colorScheme}
+        extraData={listExtraData}
         // An opening project adds 16 rows at once; what sits under it must stay mounted or it blinks.
         initialNumToRender={22}
         maxToRenderPerBatch={12}

@@ -1,28 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Platform, StyleSheet, View } from 'react-native'
-import { Pencil, RotateCw, X } from 'lucide-react-native'
+import { Platform } from 'react-native'
 import type { Translate } from '../i18n/mobile-i18n'
-import { ActionSheetModal } from '../components/sheets/ActionSheetModal'
 import {
   clearMobileVncUrl,
+  clearPendingMobileVncOpen,
   closeOpenMobileVncUrl,
+  consumePendingMobileVncOpen,
   getOpenMobileVncUrl,
   mobileVncWorkspaceKey,
   readMobileVncUrl,
   saveMobileVncUrl,
-  setOpenMobileVncUrl
+  setActiveMobileVncWorkspaceKey,
+  setOpenMobileVncUrl,
+  subscribeDeactivateMobileVnc,
+  subscribePendingMobileVncOpen
 } from './mobile-vnc-storage'
+import { useMobileVncBindings } from './use-mobile-vnc-bindings'
 import { getMobileVncHostLabel } from './mobile-vnc-url'
 import {
+  hasCompatVncPaneKey,
   parseCompatVncWorkspaceFromHref,
   resolveCompatVncConfig,
+  type CompatVncBoundWorkspace,
   type CompatVncWorkspace
 } from './compat-vnc-config'
-import { MobileVncPane } from './MobileVncPane'
-import { MobileVncUrlSheet } from './MobileVncUrlSheet'
+import { CompatVncOverlay, type CompatVncPaneLayout } from './CompatVncOverlay'
+
+const PENDING_WORKSPACE_VNC_TTL_MS = 10_000
 
 export type CompatVncEventPayload =
   | { action: 'openVnc' | 'activateVnc' | 'deactivateVnc' | 'closeVnc' | 'openVncMenu' }
+  | {
+      action: 'openWorkspaceVnc'
+      workspaceKey: string
+      hostId: string
+      executionHost: string
+      worktreeId: string
+    }
   | {
       action: 'layout'
       left: number
@@ -32,12 +46,9 @@ export type CompatVncEventPayload =
       overlayBlocked: boolean
     }
 
-type PaneLayout = {
-  readonly left: number
-  readonly top: number
-  readonly width: number
-  readonly height: number
-  readonly overlayBlocked: boolean
+type PendingWorkspaceVncTarget = {
+  readonly workspaceKey: string
+  readonly setAt: number
 }
 
 export function useCompatVncBridge(args: {
@@ -82,6 +93,10 @@ export function useCompatVncBridge(args: {
     })
   }, [hostId, initialExecutionHost, initialPathname, initialWorkspaceName])
 
+  const { bindings, byWorkspaceKey } = useMobileVncBindings(hostId)
+  const bindingsByKeyRef = useRef(byWorkspaceKey)
+  bindingsByKeyRef.current = byWorkspaceKey
+
   const workspaceKey = workspace ? mobileVncWorkspaceKey(workspace) : null
   const [boundUrl, setBoundUrl] = useState<string | null>(null)
   const [vncOpen, setVncOpen] = useState(false)
@@ -89,13 +104,21 @@ export function useCompatVncBridge(args: {
   const [showUrlSheet, setShowUrlSheet] = useState(false)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [reloadNonce, setReloadNonce] = useState(0)
-  const [layout, setLayout] = useState<PaneLayout | null>(null)
+  const [layout, setLayout] = useState<CompatVncPaneLayout | null>(null)
 
   const workspaceRef = useRef(workspace)
   workspaceRef.current = workspace
   const loadedKeyRef = useRef<string | null>(null)
   const boundUrlRef = useRef<string | null>(null)
   boundUrlRef.current = boundUrl
+  const pendingTargetRef = useRef<PendingWorkspaceVncTarget | null>(null)
+  const lastHrefRef = useRef<string>(initialPathname)
+
+  const openAndActivate = useCallback((ws: CompatVncWorkspace, url: string) => {
+    setOpenMobileVncUrl(ws, url)
+    setVncOpen(true)
+    setVncActive(true)
+  }, [])
 
   useEffect(() => {
     let live = true
@@ -107,6 +130,11 @@ export function useCompatVncBridge(args: {
     setShowUrlSheet(false)
     setShowMoreMenu(false)
 
+    const pending = pendingTargetRef.current
+    // Clear pending target on every route settlement (whether matched, mismatched, or left session)
+    // so it never unexpectedly re-triggers on a future navigation.
+    pendingTargetRef.current = null
+
     if (!currentWorkspace || !workspaceKey) {
       setVncOpen(false)
       return () => {
@@ -114,8 +142,26 @@ export function useCompatVncBridge(args: {
       }
     }
 
+    const shouldAutoActivate =
+      (pending !== null &&
+        pending.workspaceKey === workspaceKey &&
+        Date.now() - pending.setAt <= PENDING_WORKSPACE_VNC_TTL_MS) ||
+      consumePendingMobileVncOpen(currentWorkspace)
+
+    const cachedBindingUrl = bindingsByKeyRef.current.get(workspaceKey)?.url ?? null
     const openUrl = getOpenMobileVncUrl(currentWorkspace)
-    setVncOpen(openUrl !== null)
+    const immediateUrl = cachedBindingUrl ?? openUrl
+
+    if (shouldAutoActivate && immediateUrl) {
+      loadedKeyRef.current = workspaceKey
+      setBoundUrl(immediateUrl)
+      openAndActivate(currentWorkspace, immediateUrl)
+    } else {
+      setVncOpen(openUrl !== null)
+      if (cachedBindingUrl) {
+        setBoundUrl(cachedBindingUrl)
+      }
+    }
 
     void readMobileVncUrl(currentWorkspace).then((url) => {
       if (!live) {
@@ -123,16 +169,42 @@ export function useCompatVncBridge(args: {
       }
       loadedKeyRef.current = workspaceKey
       setBoundUrl(url)
+      if (shouldAutoActivate && url && !immediateUrl) {
+        openAndActivate(currentWorkspace, url)
+      } else if (!url && shouldAutoActivate) {
+        closeOpenMobileVncUrl(currentWorkspace)
+        setVncActive(false)
+        setVncOpen(false)
+      }
     })
 
     return () => {
       live = false
     }
-  }, [workspaceKey])
+  }, [openAndActivate, workspaceKey])
 
   const recordPageLocation = useCallback(
     (href: string) => {
+      const previousHref = lastHrefRef.current
+      lastHrefRef.current = href
       const parsed = parseCompatVncWorkspaceFromHref(href, hostId)
+      const previousWs = workspaceRef.current
+      const previousKey = previousWs ? mobileVncWorkspaceKey(previousWs) : null
+      const nextKey = parsed ? mobileVncWorkspaceKey(parsed) : null
+
+      // Selecting an agent child row under the currently active workspace navigates with paneKey
+      // while keeping the same workspaceKey; exit VNC so the chosen agent tab becomes visible.
+      if (
+        nextKey !== null &&
+        nextKey === previousKey &&
+        href !== previousHref &&
+        hasCompatVncPaneKey(href)
+      ) {
+        pendingTargetRef.current = null
+        setVncActive(false)
+        setShowMoreMenu(false)
+      }
+
       setWorkspace((previous) => {
         if (!parsed) {
           return null
@@ -157,23 +229,18 @@ export function useCompatVncBridge(args: {
     [hostId]
   )
 
-  const openAndActivate = useCallback((ws: CompatVncWorkspace, url: string) => {
-    setOpenMobileVncUrl(ws, url)
-    setVncOpen(true)
-    setVncActive(true)
-  }, [])
-
   const handleOpenVncFromNewTab = useCallback(() => {
     const ws = workspaceRef.current
     if (!ws) {
       return
     }
-    const immediateOpenUrl = boundUrlRef.current ?? getOpenMobileVncUrl(ws)
+    const key = mobileVncWorkspaceKey(ws)
+    const immediateOpenUrl =
+      boundUrlRef.current ?? bindingsByKeyRef.current.get(key)?.url ?? getOpenMobileVncUrl(ws)
     if (immediateOpenUrl) {
       openAndActivate(ws, immediateOpenUrl)
       return
     }
-    const key = mobileVncWorkspaceKey(ws)
     if (loadedKeyRef.current === key) {
       setShowUrlSheet(true)
       return
@@ -193,6 +260,7 @@ export function useCompatVncBridge(args: {
   }, [openAndActivate])
 
   const handleCloseVncTab = useCallback(() => {
+    pendingTargetRef.current = null
     const ws = workspaceRef.current
     if (ws) {
       closeOpenMobileVncUrl(ws)
@@ -233,15 +301,80 @@ export function useCompatVncBridge(args: {
     setVncOpen(false)
   }, [])
 
+  const openWorkspaceVncByKey = useCallback(
+    (targetKey: string) => {
+      const ws = workspaceRef.current
+      const currentKey = ws ? mobileVncWorkspaceKey(ws) : null
+      if (ws && currentKey === targetKey) {
+        pendingTargetRef.current = null
+        clearPendingMobileVncOpen()
+        const immediateUrl =
+          bindingsByKeyRef.current.get(targetKey)?.url ??
+          boundUrlRef.current ??
+          getOpenMobileVncUrl(ws)
+        if (immediateUrl) {
+          setBoundUrl(immediateUrl)
+          openAndActivate(ws, immediateUrl)
+        } else {
+          handleOpenVncFromNewTab()
+        }
+      } else {
+        // Immediately unmount any active VNC WebView while navigating to the target workspace.
+        setVncActive(false)
+        setShowMoreMenu(false)
+        setShowUrlSheet(false)
+        pendingTargetRef.current = {
+          workspaceKey: targetKey,
+          setAt: Date.now()
+        }
+      }
+    },
+    [handleOpenVncFromNewTab, openAndActivate]
+  )
+
+  useEffect(() => {
+    const unsubOpen = subscribePendingMobileVncOpen((targetKey) => {
+      openWorkspaceVncByKey(targetKey)
+    })
+    const unsubDeactivate = subscribeDeactivateMobileVnc((targetKey) => {
+      const ws = workspaceRef.current
+      if (ws && mobileVncWorkspaceKey(ws) === targetKey) {
+        pendingTargetRef.current = null
+        setVncActive(false)
+        setShowMoreMenu(false)
+      }
+    })
+    return () => {
+      unsubOpen()
+      unsubDeactivate()
+    }
+  }, [openWorkspaceVncByKey])
+
+  useEffect(() => {
+    if (!enabledPlatform) {
+      return
+    }
+    setActiveMobileVncWorkspaceKey(vncActive && workspaceKey ? workspaceKey : null)
+    return () => {
+      setActiveMobileVncWorkspaceKey(null)
+    }
+  }, [enabledPlatform, vncActive, workspaceKey])
+
   const handleCompatVncEvent = useCallback(
     (payload: CompatVncEventPayload) => {
       switch (payload.action) {
         case 'openVnc':
+          pendingTargetRef.current = null
           handleOpenVncFromNewTab()
           break
         case 'activateVnc': {
+          pendingTargetRef.current = null
           const ws = workspaceRef.current
-          const immediateUrl = boundUrlRef.current ?? (ws ? getOpenMobileVncUrl(ws) : null)
+          const key = ws ? mobileVncWorkspaceKey(ws) : null
+          const immediateUrl =
+            boundUrlRef.current ??
+            (key ? bindingsByKeyRef.current.get(key)?.url : null) ??
+            (ws ? getOpenMobileVncUrl(ws) : null)
           if (ws && immediateUrl) {
             openAndActivate(ws, immediateUrl)
           } else {
@@ -249,7 +382,12 @@ export function useCompatVncBridge(args: {
           }
           break
         }
+        case 'openWorkspaceVnc': {
+          openWorkspaceVncByKey(payload.workspaceKey)
+          break
+        }
         case 'deactivateVnc':
+          pendingTargetRef.current = null
           setVncActive(false)
           setShowMoreMenu(false)
           break
@@ -274,10 +412,25 @@ export function useCompatVncBridge(args: {
           break
       }
     },
-    [handleCloseVncTab, handleOpenVncFromNewTab, openAndActivate]
+    [handleCloseVncTab, handleOpenVncFromNewTab, openAndActivate, openWorkspaceVncByKey]
   )
 
-  const effectiveBoundUrl = boundUrl ?? (workspace ? getOpenMobileVncUrl(workspace) : null)
+  const boundWorkspaces = useMemo<readonly CompatVncBoundWorkspace[]>(
+    () =>
+      bindings.map((binding) => ({
+        key: binding.key,
+        hostId: binding.hostId,
+        executionHost: binding.executionHost ?? '',
+        worktreeId: binding.worktreeId,
+        hostLabel: binding.hostLabel
+      })),
+    [bindings]
+  )
+
+  const effectiveBoundUrl =
+    boundUrl ??
+    (workspaceKey ? byWorkspaceKey.get(workspaceKey)?.url : null) ??
+    (workspace ? getOpenMobileVncUrl(workspace) : null)
   const boundHostLabel = getMobileVncHostLabel(effectiveBoundUrl)
 
   const compatVncConfig = useMemo(() => {
@@ -285,16 +438,30 @@ export function useCompatVncBridge(args: {
       return null
     }
     return resolveCompatVncConfig({
-      enabled: workspace !== null,
+      enabled: workspace !== null || boundWorkspaces.length > 0,
+      inSession: workspace !== null,
+      hostId,
+      activeWorkspaceKey: workspaceKey ?? '',
+      boundWorkspaces,
       vncOpen,
       vncActive,
       boundHostLabel,
       workspaceName: workspace?.workspaceName ?? '',
       t
     })
-  }, [boundHostLabel, enabledPlatform, t, vncActive, vncOpen, workspace])
+  }, [
+    boundHostLabel,
+    boundWorkspaces,
+    enabledPlatform,
+    hostId,
+    t,
+    vncActive,
+    vncOpen,
+    workspace,
+    workspaceKey
+  ])
 
-  const activeUrl = vncActive ? (boundUrl ?? (workspace ? getOpenMobileVncUrl(workspace) : null)) : null
+  const activeUrl = vncActive ? effectiveBoundUrl : null
   const showVncPane =
     enabledPlatform &&
     vncActive &&
@@ -304,65 +471,25 @@ export function useCompatVncBridge(args: {
     layout.height > 0
 
   const overlay = enabledPlatform ? (
-    <>
-      {showVncPane ? (
-        <View
-          pointerEvents={layout.overlayBlocked ? 'none' : 'auto'}
-          style={[
-            styles.paneOverlay,
-            {
-              left: layout.left,
-              top: layout.top,
-              width: layout.width,
-              height: layout.height
-            },
-            layout.overlayBlocked && styles.paneHiddenForModal
-          ]}
-        >
-          <MobileVncPane
-            url={activeUrl}
-            reloadNonce={reloadNonce}
-            onEditUrl={() => setShowUrlSheet(true)}
-          />
-        </View>
-      ) : null}
-      <MobileVncUrlSheet
-        visible={showUrlSheet}
-        workspaceName={workspace?.workspaceName ?? ''}
-        initialUrl={boundUrl}
-        onSave={handleSaveUrl}
-        onClear={boundUrl ? handleClearUrl : undefined}
-        onClose={() => setShowUrlSheet(false)}
-      />
-      <ActionSheetModal
-        visible={showMoreMenu}
-        title={t('session.vnc.tabTitle', 'VNC')}
-        message={boundHostLabel ?? undefined}
-        actions={[
-          {
-            id: 'vncReload',
-            label: t('session.vnc.reload', 'Reload'),
-            icon: RotateCw,
-            onPress: () => setReloadNonce((n) => n + 1)
-          },
-          {
-            id: 'vncEditUrl',
-            label: t('session.vnc.editUrl', 'Edit VNC URL'),
-            icon: Pencil,
-            closeBeforePress: true,
-            onPress: () => setShowUrlSheet(true)
-          },
-          {
-            id: 'vncClose',
-            label: t('session.tabMenu.closeTab', 'Close tab'),
-            icon: X,
-            destructive: true,
-            onPress: handleCloseVncTab
-          }
-        ]}
-        onClose={() => setShowMoreMenu(false)}
-      />
-    </>
+    <CompatVncOverlay
+      showVncPane={showVncPane}
+      activeUrl={activeUrl}
+      layout={layout}
+      reloadNonce={reloadNonce}
+      showUrlSheet={showUrlSheet}
+      showMoreMenu={showMoreMenu}
+      workspaceName={workspace?.workspaceName ?? ''}
+      boundUrl={boundUrl}
+      boundHostLabel={boundHostLabel}
+      t={t}
+      onSaveUrl={handleSaveUrl}
+      onClearUrl={handleClearUrl}
+      onCloseUrlSheet={() => setShowUrlSheet(false)}
+      onEditUrl={() => setShowUrlSheet(true)}
+      onReload={() => setReloadNonce((n) => n + 1)}
+      onCloseVncTab={handleCloseVncTab}
+      onCloseMoreMenu={() => setShowMoreMenu(false)}
+    />
   ) : null
 
   return {
@@ -372,14 +499,3 @@ export function useCompatVncBridge(args: {
     overlay
   }
 }
-
-const styles = StyleSheet.create({
-  paneOverlay: {
-    position: 'absolute',
-    zIndex: 20,
-    overflow: 'hidden'
-  },
-  paneHiddenForModal: {
-    opacity: 0
-  }
-})

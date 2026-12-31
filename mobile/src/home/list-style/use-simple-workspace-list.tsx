@@ -47,6 +47,8 @@ export function useSimpleWorkspaceList(props: {
   /** Project headings already name each row's project, except a child from another one. */
   groupByRepo: boolean
   onOpen: (row: Worktree, computerId?: string) => void
+  onOpenVnc?: (row: Worktree, computerId?: string) => void
+  vncHostLabelOf?: (row: Worktree) => string | null
   onOpenMenu: (row: Worktree, computerId?: string) => void
   onDelete: (row: Worktree, computerId?: string) => void
   onToggleCollapsed: (key: string) => void
@@ -119,7 +121,17 @@ export function useSimpleWorkspaceList(props: {
     [renderFooter, sectionPhaseOf, reduced]
   )
 
-  const { computerTitle, isAway, onOpen, onOpenMenu, onDelete, renderBotItem, groupByRepo } = props
+  const {
+    computerTitle,
+    isAway,
+    onOpen,
+    onOpenVnc,
+    vncHostLabelOf,
+    onOpenMenu,
+    onDelete,
+    renderBotItem,
+    groupByRepo
+  } = props
   const { toggle: toggleLineage } = lineage
   const rowPhaseOf = useCombinedFoldPhase(lineage.phaseOf, inactive.phaseOf)
   const phaseFor = useCombinedFoldPhase(sectionPhaseOf, rowPhaseOf)
@@ -150,6 +162,8 @@ export function useSimpleWorkspaceList(props: {
               onLongPress={away ? undefined : onOpenMenu}
               onDelete={away ? undefined : onDelete}
               onToggleLineage={searching ? undefined : toggleLineage}
+              vncHostLabel={vncHostLabelOf?.(row) ?? null}
+              onVncPress={onOpenVnc}
             />
           </RowBoundary>
         </FoldRow>
@@ -164,6 +178,8 @@ export function useSimpleWorkspaceList(props: {
       attentionKeyOf,
       computerOf,
       onOpen,
+      onOpenVnc,
+      vncHostLabelOf,
       onOpenMenu,
       onDelete,
       searching,

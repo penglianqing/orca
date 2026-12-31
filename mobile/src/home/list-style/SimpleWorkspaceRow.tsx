@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Eye, EyeOff, Pin, PinOff, Trash2 } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, Eye, EyeOff, Monitor, Pin, PinOff, Trash2 } from 'lucide-react-native'
 import { memo, useEffect, useRef } from 'react'
 import { Pressable, Text, View, type AccessibilityActionEvent } from 'react-native'
 import type { WorktreeStatus } from '../../../../src/shared/worktree/row-display/worktree-status-rollup'
@@ -119,6 +119,10 @@ export const SimpleWorkspaceRow = memo(function SimpleWorkspaceRow(props: {
   onBase?: boolean
   /** A computer's page names the latest chat before where and when; Home keeps the line to those. */
   showChat?: boolean
+  /** Subtle host label for a workspace with a saved VNC URL; renders a 1-tap VNC child row when set. */
+  vncHostLabel?: string | null
+  vncActive?: boolean
+  onVncPress?: (item: Worktree, computerId?: string) => void
 }) {
   const { item, view, swipe } = props
   const status = settledStatus(props.status, item)
@@ -362,6 +366,40 @@ export const SimpleWorkspaceRow = memo(function SimpleWorkspaceRow(props: {
                 </View>
               ) : null}
               {props.unsavedName ? <WorktreeUnsavedName name={props.unsavedName} /> : null}
+              {props.vncHostLabel && props.onVncPress ? (
+                <Pressable
+                  testID="workspace-vnc-row"
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('session.sheets.vnc', 'VNC')} ${props.vncHostLabel}`}
+                  disabled={props.isReadOnly}
+                  style={({ pressed }) => [
+                    styles.vncShortcutRow,
+                    props.vncActive && styles.vncShortcutRowActive,
+                    pressed && styles.vncShortcutRowPressed
+                  ]}
+                  onPress={(event) => {
+                    event.stopPropagation()
+                    guardPress(() => props.onVncPress?.(item, computerId))()
+                  }}
+                >
+                  <Monitor
+                    size={12}
+                    color={props.vncActive ? colors.textPrimary : colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.vncShortcutLabel,
+                      props.vncActive && styles.vncShortcutLabelActive
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {t('session.sheets.vnc', 'VNC')}
+                  </Text>
+                  <Text style={styles.vncShortcutHost} numberOfLines={1}>
+                    {props.vncHostLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </AgentAgedPressable>
           {childCount > 0 && onToggleLineage ? (
@@ -477,7 +515,28 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   childrenPressed: { opacity: 0.6 },
   childrenText: { ...type.rowSubtitle, flexShrink: 1, color: colors.textMuted },
-  childrenNeedYou: { color: colors.agentQuestionText }
+  childrenNeedYou: { color: colors.agentQuestionText },
+  vncShortcutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 6,
+    marginLeft: -6,
+    borderRadius: 6,
+    minHeight: 24,
+    borderLeftWidth: 2,
+    borderLeftColor: 'transparent'
+  },
+  vncShortcutRowActive: {
+    backgroundColor: 'rgba(56, 139, 253, 0.22)',
+    borderLeftColor: colors.accentBlue
+  },
+  vncShortcutRowPressed: { opacity: 0.6 },
+  vncShortcutLabel: { fontSize: 12, fontWeight: '500', color: colors.textSecondary },
+  vncShortcutLabelActive: { fontWeight: '600', color: colors.textPrimary },
+  vncShortcutHost: { flex: 1, fontSize: 11, color: colors.textMuted }
 }))
 
 // Green is news: a workspace whose agents finished since you last opened it. Once read (its flag

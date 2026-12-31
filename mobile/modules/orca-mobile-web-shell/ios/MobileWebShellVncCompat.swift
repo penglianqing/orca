@@ -18,6 +18,8 @@ enum MobileWebShellVncCompat {
     var syncing = false;
     var lastLayoutSig = '';
     var layoutTimer = 0;
+    var cachedBoundRaw = null;
+    var cachedBoundParsed = { byKey: Object.create(null), list: [] };
 
     function postEvent(payload) {
       try {
@@ -847,6 +849,413 @@ enum MobileWebShellVncCompat {
       }
     }
 
+    function parseBoundWorkspaces(config) {
+      var raw = (config && typeof config.boundWorkspacesJson === 'string') ? config.boundWorkspacesJson : '';
+      if (raw === cachedBoundRaw) return cachedBoundParsed;
+      cachedBoundRaw = raw;
+      var byKey = Object.create(null);
+      var list = [];
+      if (raw) {
+        try {
+          var parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            for (var i = 0; i < parsed.length; i++) {
+              var item = parsed[i];
+              if (item && typeof item.key === 'string' && typeof item.worktreeId === 'string' && item.key && item.worktreeId) {
+                var entry = {
+                  key: item.key,
+                  hostId: typeof item.hostId === 'string' ? item.hostId : '',
+                  executionHost: typeof item.executionHost === 'string' ? item.executionHost : '',
+                  worktreeId: item.worktreeId,
+                  hostLabel: typeof item.hostLabel === 'string' ? item.hostLabel : ''
+                };
+                byKey[entry.key] = entry;
+                list.push(entry);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      cachedBoundParsed = { byKey: byKey, list: list };
+      return cachedBoundParsed;
+    }
+
+    function buildWorkspaceKey(hostId, executionHost, worktreeId) {
+      return 'orca.mobile.vnc.url.v1:' +
+        encodeURIComponent(hostId || '') + ':' +
+        encodeURIComponent(executionHost || '') + ':' +
+        encodeURIComponent(worktreeId || '');
+    }
+
+    function getReactFiber(el) {
+      if (!el) return null;
+      var keys = Object.keys(el);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (k.indexOf('__reactFiber$') === 0 || k.indexOf('__reactInternalInstance$') === 0) {
+          return el[k];
+        }
+      }
+      return null;
+    }
+
+    function resolveWorkspaceRowInfo(el, config) {
+      if (!el || !config) return null;
+
+      // Explicit attribute path (used by deterministic DOM tests or future native markers).
+      var explicitKey = el.getAttribute('data-orca-vnc-workspace-key');
+      if (explicitKey) {
+        return {
+          fiber: null,
+          key: explicitKey,
+          hostId: el.getAttribute('data-orca-host-id') || config.hostId || '',
+          executionHost: el.getAttribute('data-orca-execution-host') || '',
+          worktreeId: el.getAttribute('data-orca-worktree-id') || ''
+        };
+      }
+      var explicitWorktreeId = el.getAttribute('data-orca-worktree-id');
+      if (explicitWorktreeId) {
+        var attrHostId = el.getAttribute('data-orca-host-id') || config.hostId || '';
+        var attrExecHost = el.getAttribute('data-orca-execution-host') || '';
+        if (!attrHostId) return null;
+        return {
+          fiber: null,
+          key: buildWorkspaceKey(attrHostId, attrExecHost, explicitWorktreeId),
+          hostId: attrHostId,
+          executionHost: attrExecHost,
+          worktreeId: explicitWorktreeId
+        };
+      }
+
+      // Live React Native Web stock desktop bundle path: inspect owning WorktreeListRow / SimpleWorkspaceRow fiber.
+      var fiber = getReactFiber(el);
+      if (!fiber) return null;
+      var hostId = config.hostId || '';
+      if (!hostId) return null;
+      var cur = fiber;
+      for (var depth = 0; depth < 20 && cur; depth++) {
+        var props = cur.memoizedProps;
+        if (props && typeof props === 'object') {
+          // Never match agent child rows or SwipeRowActions action buttons.
+          if ((props.agent && typeof props.agent === 'object' && props.agent.paneKey) || props.childRow) {
+            return null;
+          }
+          if (props.action && typeof props.action === 'object' && typeof props.action.onPress === 'function') {
+            return null;
+          }
+          var item = props.item;
+          var view = props.view;
+          if (
+            item &&
+            typeof item === 'object' &&
+            typeof item.worktreeId === 'string' &&
+            item.worktreeId.length > 0 &&
+            view &&
+            typeof view === 'object'
+          ) {
+            // Never touch Bot rows (Bots section) or bot chat/group rows.
+            if (
+              view.botFacts ||
+              view.botChatLine ||
+              view.botGroupFacts ||
+              view.botChat ||
+              view.botChatPaging ||
+              view.botsShowMore ||
+              view.botsPaused
+            ) {
+              return null;
+            }
+            var rawExec =
+              (typeof item.hostId === 'string' && item.hostId) ||
+              (typeof view.hostContextHostId === 'string' && view.hostContextHostId) ||
+              '';
+            var executionHost = rawExec.indexOf('runtime:') === 0 ? rawExec : '';
+            var worktreeId = item.worktreeId;
+            return {
+              fiber: cur,
+              key: buildWorkspaceKey(hostId, executionHost, worktreeId),
+              hostId: hostId,
+              executionHost: executionHost,
+              worktreeId: worktreeId
+            };
+          }
+        }
+        cur = cur.return;
+      }
+      return null;
+    }
+
+    function findWorkspaceMainContainer(rowEl) {
+      if (!rowEl) return null;
+      var explicitSlot = rowEl.querySelector('[data-orca-vnc-slot="workspace-main"]');
+      if (explicitSlot) return explicitSlot;
+
+      var kids = [];
+      for (var i = 0; i < rowEl.children.length; i++) {
+        var child = rowEl.children[i];
+        if (!child.getAttribute('data-orca-vnc-compat')) {
+          kids.push(child);
+        }
+      }
+      if (kids.length >= 2) {
+        var rowStyle = getComputedStyle(rowEl);
+        var isRowFlex = rowStyle.flexDirection === 'row';
+        var widest = kids[kids.length - 1];
+        var widestW = -1;
+        for (var j = 0; j < kids.length; j++) {
+          var kr = kids[j].getBoundingClientRect();
+          if (kr.width > widestW) {
+            widestW = kr.width;
+            widest = kids[j];
+          }
+        }
+        if (isRowFlex || widestW > 0) {
+          return widest;
+        }
+      }
+      return rowEl;
+    }
+
+    function createWorkspaceVncChildRow(config) {
+      var row = document.createElement('div');
+      row.setAttribute('role', 'button');
+      row.setAttribute('data-orca-vnc-compat', 'workspace-vnc-row');
+      row.style.display = 'flex';
+      row.style.flexDirection = 'row';
+      row.style.alignItems = 'center';
+      row.style.gap = '5px';
+      row.style.marginTop = '4px';
+      row.style.padding = '3px 6px';
+      row.style.marginLeft = '-6px';
+      row.style.borderRadius = '6px';
+      row.style.minHeight = '24px';
+      row.style.maxWidth = 'calc(100% + 6px)';
+      row.style.boxSizing = 'border-box';
+      row.style.cursor = 'pointer';
+      row.style.userSelect = 'none';
+
+      var iconWrap = document.createElement('span');
+      iconWrap.setAttribute('data-orca-vnc-compat', 'workspace-vnc-icon');
+      iconWrap.style.display = 'inline-flex';
+      iconWrap.style.width = '13px';
+      iconWrap.style.height = '13px';
+      iconWrap.style.alignItems = 'center';
+      iconWrap.style.justifyContent = 'center';
+      iconWrap.style.flexShrink = '0';
+      iconWrap.appendChild(makeMonitorSvg(12, 'currentColor'));
+
+      var labelEl = document.createElement('span');
+      labelEl.setAttribute('data-orca-vnc-compat', 'workspace-vnc-label');
+      labelEl.textContent = config.vncLabel || 'VNC';
+      labelEl.style.fontSize = '12px';
+      labelEl.style.lineHeight = '16px';
+      labelEl.style.fontWeight = '500';
+      labelEl.style.flexShrink = '0';
+      labelEl.style.whiteSpace = 'nowrap';
+
+      var hostEl = document.createElement('span');
+      hostEl.setAttribute('data-orca-vnc-compat', 'workspace-vnc-host');
+      hostEl.style.fontSize = '11px';
+      hostEl.style.lineHeight = '15px';
+      hostEl.style.overflow = 'hidden';
+      hostEl.style.textOverflow = 'ellipsis';
+      hostEl.style.whiteSpace = 'nowrap';
+      hostEl.style.minWidth = '0';
+      hostEl.style.flex = '1';
+
+      row.appendChild(iconWrap);
+      row.appendChild(labelEl);
+      row.appendChild(hostEl);
+
+      row.addEventListener('pointerdown', function () {
+        row.style.opacity = '0.65';
+      });
+      var clearOpacity = function () {
+        row.style.opacity = '';
+      };
+      row.addEventListener('pointerup', clearOpacity);
+      row.addEventListener('pointercancel', clearOpacity);
+      row.addEventListener('pointerleave', clearOpacity);
+
+      row.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        var workspaceKey = row.getAttribute('data-orca-vnc-workspace-key') || '';
+        var targetHostId = row.getAttribute('data-orca-vnc-host-id') || '';
+        var targetExecHost = row.getAttribute('data-orca-vnc-exec-host') || '';
+        var targetWorktreeId = row.getAttribute('data-orca-vnc-worktree-id') || '';
+        if (!workspaceKey || !targetWorktreeId) return;
+
+        var isDifferentWorkspace =
+          !activeConfig ||
+          activeConfig.inSession === '0' ||
+          activeConfig.activeWorkspaceKey !== workspaceKey;
+
+        postEvent({
+          action: 'openWorkspaceVnc',
+          workspaceKey: workspaceKey,
+          hostId: targetHostId,
+          executionHost: targetExecHost,
+          worktreeId: targetWorktreeId
+        });
+
+        if (isDifferentWorkspace) {
+          var parentRow = row.__orcaVncParentRow || (row.closest ? row.closest('[data-orca-vnc-bound-key]') : null);
+          if (parentRow && typeof parentRow.click === 'function') {
+            parentRow.click();
+          }
+        }
+      });
+
+      return row;
+    }
+
+    function bindWorkspaceRowDeactivate(rowEl) {
+      if (rowEl.getAttribute('data-orca-vnc-ws-click-bound') === '1') return;
+      rowEl.setAttribute('data-orca-vnc-ws-click-bound', '1');
+      rowEl.addEventListener('click', function (ev) {
+        if (!activeConfig || activeConfig.vncActive !== '1') return;
+        var target = ev.target;
+        if (target && target.closest) {
+          if (target.closest('[data-orca-vnc-compat]')) return;
+          if (target.closest('[aria-expanded]')) return;
+        }
+        var currentRowKey = rowEl.getAttribute('data-orca-vnc-bound-key') || '';
+        if (currentRowKey && currentRowKey === activeConfig.activeWorkspaceKey) {
+          postEvent({ action: 'deactivateVnc' });
+        }
+      }, true);
+    }
+
+    function syncLeftWorkspaceSidebar(config) {
+      var bound = parseBoundWorkspaces(config);
+      var existingList = document.querySelectorAll('[data-orca-vnc-compat="workspace-vnc-row"]');
+      var stale = [];
+      for (var s = 0; s < existingList.length; s++) {
+        stale.push(existingList[s]);
+      }
+
+      if (bound.list.length === 0) {
+        for (var r0 = 0; r0 < stale.length; r0++) {
+          if (stale[r0].parentNode) stale[r0].parentNode.removeChild(stale[r0]);
+        }
+        return;
+      }
+
+      var rightSidebarEl = config.inSession !== '0' ? findSidebarContainer(config) : null;
+      var candidates = document.querySelectorAll(
+        '[tabindex="0"], [role="button"], [data-orca-vnc-workspace-key], [data-orca-worktree-id]'
+      );
+      var seenFibers = [];
+      var matchedRows = [];
+
+      for (var i = 0; i < candidates.length; i++) {
+        var el = candidates[i];
+        if (el.getAttribute('data-orca-vnc-compat')) continue;
+        if (el.closest && el.closest('[data-orca-vnc-compat]')) continue;
+        if (el.closest && el.closest('[aria-hidden="true"], [aria-modal="true"], [role="dialog"], [role="menu"]')) continue;
+        if (rightSidebarEl && rightSidebarEl.contains(el)) continue;
+
+        var nestedInMatched = false;
+        for (var m = 0; m < matchedRows.length; m++) {
+          if (matchedRows[m].contains(el)) {
+            nestedInMatched = true;
+            break;
+          }
+        }
+        if (nestedInMatched) continue;
+
+        var hasExplicitAttr =
+          el.hasAttribute('data-orca-vnc-workspace-key') ||
+          el.hasAttribute('data-orca-worktree-id');
+        var rect = el.getBoundingClientRect();
+        if (!hasExplicitAttr && rect.width === 0 && rect.height === 0) continue;
+        if (rect.width > 0 && (rect.width < 100 || rect.height < 24)) continue;
+
+        var info = resolveWorkspaceRowInfo(el, config);
+        if (!info) continue;
+        if (info.fiber) {
+          if (seenFibers.indexOf(info.fiber) !== -1) continue;
+          seenFibers.push(info.fiber);
+        }
+
+        matchedRows.push(el);
+        el.setAttribute('data-orca-vnc-bound-key', info.key);
+        bindWorkspaceRowDeactivate(el);
+
+        var entry = bound.byKey[info.key];
+        if (!entry) continue;
+        if (el.querySelector('[data-testid="workspace-vnc-row"]')) continue;
+
+        var mainEl = findWorkspaceMainContainer(el);
+        if (!mainEl) continue;
+
+        var vncRow = mainEl.querySelector('[data-orca-vnc-compat="workspace-vnc-row"]');
+        if (!vncRow) {
+          vncRow = createWorkspaceVncChildRow(config);
+          mainEl.appendChild(vncRow);
+        } else {
+          var staleIdx = stale.indexOf(vncRow);
+          if (staleIdx !== -1) stale.splice(staleIdx, 1);
+        }
+
+        vncRow.__orcaVncParentRow = el;
+        vncRow.setAttribute('data-orca-vnc-workspace-key', entry.key);
+        vncRow.setAttribute('data-orca-vnc-host-id', entry.hostId);
+        vncRow.setAttribute('data-orca-vnc-exec-host', entry.executionHost);
+        vncRow.setAttribute('data-orca-vnc-worktree-id', entry.worktreeId);
+        var labelText = config.vncLabel || 'VNC';
+        vncRow.setAttribute(
+          'aria-label',
+          entry.hostLabel ? labelText + ' ' + entry.hostLabel : labelText
+        );
+
+        var labelSpan = vncRow.querySelector('[data-orca-vnc-compat="workspace-vnc-label"]');
+        if (labelSpan && labelSpan.textContent !== labelText) {
+          labelSpan.textContent = labelText;
+        }
+        var hostSpan = vncRow.querySelector('[data-orca-vnc-compat="workspace-vnc-host"]');
+        if (hostSpan) {
+          hostSpan.textContent = entry.hostLabel || '';
+          hostSpan.style.display = entry.hostLabel ? 'inline' : 'none';
+        }
+        var iconSpan = vncRow.querySelector('[data-orca-vnc-compat="workspace-vnc-icon"]');
+
+        var isActive =
+          config.inSession !== '0' &&
+          config.vncActive === '1' &&
+          config.activeWorkspaceKey === entry.key;
+        vncRow.setAttribute('data-orca-vnc-active', isActive ? '1' : '0');
+        vncRow.setAttribute('aria-current', isActive ? 'page' : 'false');
+
+        var fg = sampleTextColor(el);
+        vncRow.style.color = fg;
+        if (isActive) {
+          vncRow.style.backgroundColor = 'rgba(56, 139, 253, 0.22)';
+          vncRow.style.boxShadow = 'inset 2px 0 0 rgba(56, 139, 253, 0.9)';
+          if (labelSpan) {
+            labelSpan.style.fontWeight = '600';
+            labelSpan.style.opacity = '1';
+          }
+          if (hostSpan) hostSpan.style.opacity = '0.82';
+          if (iconSpan) iconSpan.style.opacity = '1';
+        } else {
+          vncRow.style.backgroundColor = 'transparent';
+          vncRow.style.boxShadow = 'none';
+          if (labelSpan) {
+            labelSpan.style.fontWeight = '500';
+            labelSpan.style.opacity = '0.86';
+          }
+          if (hostSpan) hostSpan.style.opacity = '0.55';
+          if (iconSpan) iconSpan.style.opacity = '0.78';
+        }
+      }
+
+      for (var r1 = 0; r1 < stale.length; r1++) {
+        if (stale[r1].parentNode) stale[r1].parentNode.removeChild(stale[r1]);
+      }
+    }
+
     function detectOverlayBlocked(headerEl, config) {
       if (findNewTabHeading(config)) return true;
       var dialogs = document.querySelectorAll('[aria-modal="true"], [role="dialog"], [role="menu"]');
@@ -906,6 +1315,24 @@ enum MobileWebShellVncCompat {
       }
     }
 
+    function cleanupSessionOnlyInjected() {
+      restoreDimmedHostRows(document);
+      var hidden = document.querySelectorAll('[data-orca-vnc-hidden="1"]');
+      for (var h = 0; h < hidden.length; h++) {
+        hidden[h].style.visibility = '';
+        hidden[h].removeAttribute('data-orca-vnc-hidden');
+      }
+      var sessionSelectors =
+        '[data-orca-vnc-compat="header-title"],' +
+        '[data-orca-vnc-compat="sidebar-row"],' +
+        '[data-orca-vnc-compat="new-tab-row"],' +
+        '[data-orca-vnc-compat="new-tab-sep"]';
+      var nodes = document.querySelectorAll(sessionSelectors);
+      for (var i = 0; i < nodes.length; i++) {
+        if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
+      }
+    }
+
     function cleanupInjected() {
       restoreDimmedHostRows(document);
       var hidden = document.querySelectorAll('[data-orca-vnc-hidden="1"]');
@@ -920,10 +1347,20 @@ enum MobileWebShellVncCompat {
     }
 
     function sync() {
-      rafId = 0;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       if (!activeConfig || activeConfig.enabled !== '1' || !document.body || syncing) return;
       syncing = true;
       try {
+        syncLeftWorkspaceSidebar(activeConfig);
+        if (activeConfig.inSession === '0') {
+          observeHeader(null);
+          cleanupSessionOnlyInjected();
+          emitLayout(null, activeConfig);
+          return;
+        }
         syncNewTabSheet(activeConfig);
         var tabsBtn = findTabCountButton(activeConfig);
         var headerEl = findSessionHeaderContainer(tabsBtn);
@@ -941,6 +1378,11 @@ enum MobileWebShellVncCompat {
     function scheduleSync() {
       if (!activeConfig || activeConfig.enabled !== '1' || rafId || syncing) return;
       rafId = requestAnimationFrame(sync);
+    }
+
+    function onLayoutTimerTick() {
+      if (!activeConfig || activeConfig.enabled !== '1' || !document.body || syncing) return;
+      sync();
     }
 
     function ensureObserver() {
@@ -985,8 +1427,8 @@ enum MobileWebShellVncCompat {
         return;
       }
       if (!layoutTimer) {
-        // Catch animated sidebar slides whose final frame does not mutate DOM attributes.
-        layoutTimer = setInterval(scheduleSync, 250);
+        // Catch animated sidebar slides and delayed React mounts even if a rAF was paused during view handoff.
+        layoutTimer = setInterval(onLayoutTimerTick, 250);
       }
       if (document.body) {
         ensureObserver();
