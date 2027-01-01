@@ -17,10 +17,7 @@ enum MobileWebShellIpadUxCompat {
     var syncing = false;
     var composingActive = false;
     var lastMessageRow = null;
-    var longPressState = null;
-
-    var LONG_PRESS_DELAY_MS = 450;
-    var LONG_PRESS_MOVE_LIMIT_PX = 10;
+    var lastMessageText = '';
 
     if (typeof globalThis.__orcaIpadHardwareKeyboardConnected !== 'boolean') {
       globalThis.__orcaIpadHardwareKeyboardConnected = false;
@@ -28,8 +25,26 @@ enum MobileWebShellIpadUxCompat {
 
     var DEFAULT_SEND_LABELS = ['Send message', 'Send', '发送消息', '发送', '傳送訊息', '傳送'];
     var DEFAULT_COPY_LABELS = ['Copy message', 'Copy', '复制消息', '复制', '複製訊息', '複製'];
-    var DEFAULT_MORE_LABELS = ['More actions', '更多操作'];
-    var DEFAULT_SELECT_LABELS = ['Select text', '选择文本', '選取文字'];
+    var DEFAULT_SELECT_LABELS = [
+      'Select text',
+      '选择文本',
+      '選取文字',
+      'テキストを選択',
+      '텍스트 선택',
+      'Sélectionner le texte',
+      'Text auswählen',
+      'Seleccionar texto',
+      'Selecionar texto',
+      'Выбрать текст',
+      'Metni seç'
+    ];
+    var DEFAULT_DISMISS_LABELS = [
+      'Dismiss drawer',
+      '关闭抽屉',
+      '關閉抽屜面板',
+      'Fermer le panneau',
+      'Bereich schließen'
+    ];
 
     var BLOCK_TAGS = {
       ADDRESS: 1, ARTICLE: 1, ASIDE: 1, BLOCKQUOTE: 1, DD: 1, DIV: 1, DL: 1, DT: 1,
@@ -321,20 +336,39 @@ enum MobileWebShellIpadUxCompat {
         .trim();
     }
 
-    function openBigBangForRow(rowEl) {
-      var text = extractCleanMessageText(rowEl);
-      if (!text) return false;
+    function openBigBangText(text) {
+      var trimmed = typeof text === 'string' ? text.trim() : '';
+      if (!trimmed) return false;
       try {
         var sel = window.getSelection && window.getSelection();
         if (sel && sel.removeAllRanges) sel.removeAllRanges();
       } catch (_) {}
-      postEvent({ action: 'openBigBang', text: text });
+      postEvent({ action: 'openBigBang', text: trimmed });
       return true;
     }
 
-    function findMessageRowFromElement(el) {
+    function openBigBangForRow(rowEl) {
+      return openBigBangText(extractCleanMessageText(rowEl));
+    }
+
+    function asElement(node) {
+      if (!node) return null;
+      if (node.nodeType === 1) return node;
+      if (node.nodeType === 3) return node.parentElement || null;
+      return null;
+    }
+
+    function findMessageRowFromElement(node) {
+      var el = asElement(node);
       if (!el || !el.closest) return null;
       return el.closest('[data-testid^="chat-row:"]');
+    }
+
+    function recordMessageRowFromTarget(target) {
+      var rowEl = findMessageRowFromElement(target);
+      if (!rowEl) return;
+      lastMessageRow = rowEl;
+      lastMessageText = extractCleanMessageText(rowEl) || '';
     }
 
     function hasNativeBigBangButton(container) {
@@ -428,23 +462,67 @@ enum MobileWebShellIpadUxCompat {
       var modal = el && el.closest ? el.closest('[aria-modal="true"]') : null;
       var root = modal || document;
       var buttons = root.querySelectorAll('[role="button"]');
+      var primaryDismiss = activeConfig && activeConfig.dismissDrawerLabel ? activeConfig.dismissDrawerLabel : '';
       for (var i = 0; i < buttons.length; i++) {
-        var r = buttons[i].getBoundingClientRect();
-        if (r.width >= window.innerWidth * 0.85 && r.height >= window.innerHeight * 0.85) {
+        if (matchesAnyLabel(buttons[i], primaryDismiss, DEFAULT_DISMISS_LABELS)) {
           buttons[i].click();
-          return;
+          return true;
+        }
+      }
+      for (var j = 0; j < buttons.length; j++) {
+        var r = buttons[j].getBoundingClientRect();
+        if (r.width >= window.innerWidth * 0.85 && r.height >= window.innerHeight * 0.85) {
+          buttons[j].click();
+          return true;
         }
       }
       try {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       } catch (_) {}
+      return false;
+    }
+
+    function findCandidateActionSheetModals() {
+      var modals = [];
+      var byAria = document.querySelectorAll('[aria-modal="true"]');
+      for (var i = 0; i < byAria.length; i++) {
+        modals.push(byAria[i]);
+      }
+      var sheets = document.querySelectorAll('[data-testid="bottom-drawer-sheet"]');
+      for (var j = 0; j < sheets.length; j++) {
+        var container = (sheets[j].closest && sheets[j].closest('[aria-modal="true"]')) || sheets[j];
+        if (modals.indexOf(container) === -1) {
+          modals.push(container);
+        }
+      }
+      return modals;
+    }
+
+    function isInteractiveModal(modal) {
+      if (!isVisibleElement(modal)) return false;
+      try {
+        if (getComputedStyle(modal).pointerEvents === 'none') return false;
+      } catch (_) {}
+      return true;
+    }
+
+    function findSeparatorSibling(copyRow) {
+      var nextEl = copyRow.nextElementSibling;
+      if (nextEl && !nextEl.getAttribute('data-orca-bigbang-compat') && nextEl.getAttribute('role') !== 'button' && !norm(nextEl.textContent)) {
+        return nextEl;
+      }
+      var prevEl = copyRow.previousElementSibling;
+      if (prevEl && !prevEl.getAttribute('data-orca-bigbang-compat') && prevEl.getAttribute('role') !== 'button' && !norm(prevEl.textContent)) {
+        return prevEl;
+      }
+      return null;
     }
 
     function injectActionsSheetBigBangRow(config) {
-      var modals = document.querySelectorAll('[aria-modal="true"]');
+      var modals = findCandidateActionSheetModals();
       for (var m = 0; m < modals.length; m++) {
         var modal = modals[m];
-        if (!isVisibleElement(modal)) continue;
+        if (!isInteractiveModal(modal)) continue;
         if (modal.querySelector('[data-orca-bigbang-compat="sheet-row"]')) continue;
         if (hasNativeBigBangButton(modal)) continue;
 
@@ -453,6 +531,7 @@ enum MobileWebShellIpadUxCompat {
         var hasSelectText = false;
         for (var i = 0; i < buttons.length; i++) {
           var b = buttons[i];
+          if (b.getAttribute('data-orca-bigbang-compat')) continue;
           if (!copyRow && (matchesAnyLabel(b, config.copyMessageLabel, DEFAULT_COPY_LABELS) || matchesAnyLabel(b, config.commonCopyLabel, ['Copy', '复制', '複製']))) {
             copyRow = b;
           }
@@ -461,125 +540,74 @@ enum MobileWebShellIpadUxCompat {
           }
         }
         if (!copyRow || !hasSelectText || !copyRow.parentElement) continue;
-        if (!lastMessageRow || !document.contains(lastMessageRow)) continue;
+        if (copyRow.getAttribute('aria-disabled') === 'true') continue;
+
+        var targetRow = lastMessageRow && document.contains(lastMessageRow) ? lastMessageRow : null;
+        var snapshotText = targetRow ? extractCleanMessageText(targetRow) : lastMessageText;
+        if (!snapshotText) continue;
 
         var clone = copyRow.cloneNode(true);
         clone.setAttribute('data-orca-bigbang-compat', 'sheet-row');
         clone.setAttribute('aria-label', config.bigBangLabel);
+        clone.removeAttribute('data-testid');
+        clone.removeAttribute('aria-disabled');
+        clone.style.cursor = 'pointer';
         replaceTextNodeLabel(clone, config.bigBangLabel);
         var svg = clone.querySelector('svg');
         if (svg && svg.parentNode) {
           var color = svg.getAttribute('stroke') || getComputedStyle(svg).color || 'currentColor';
-          svg.parentNode.replaceChild(makeSparklesSvg(svg.getAttribute('width') || 18, color), svg);
+          svg.parentNode.replaceChild(makeSparklesSvg(svg.getAttribute('width') || 16, color), svg);
         }
 
-        (function (rowNode, targetMsgRow) {
+        (function (rowNode, targetMsgRow, fallbackText) {
+          var restore = function () { rowNode.style.opacity = ''; };
+          rowNode.addEventListener('pointerdown', function () {
+            rowNode.style.opacity = '0.6';
+          });
+          rowNode.addEventListener('pointerup', restore);
+          rowNode.addEventListener('pointercancel', restore);
+          rowNode.addEventListener('pointerleave', restore);
           rowNode.addEventListener('click', function (ev) {
             ev.preventDefault();
             ev.stopPropagation();
+            var text = (targetMsgRow && document.contains(targetMsgRow))
+              ? (extractCleanMessageText(targetMsgRow) || fallbackText)
+              : fallbackText;
             dismissModalNear(rowNode);
-            openBigBangForRow(targetMsgRow);
+            if (text) {
+              openBigBangText(text);
+            }
           });
-        })(clone, lastMessageRow);
+        })(clone, targetRow, snapshotText);
 
-        if (copyRow.nextSibling) {
-          copyRow.parentElement.insertBefore(clone, copyRow.nextSibling);
-        } else {
-          copyRow.parentElement.appendChild(clone);
+        var insertBeforeNode = copyRow.nextSibling;
+        var sepTemplate = findSeparatorSibling(copyRow);
+        if (sepTemplate) {
+          var sepClone = sepTemplate.cloneNode(true);
+          sepClone.setAttribute('data-orca-bigbang-compat', 'sheet-sep');
+          copyRow.parentElement.insertBefore(sepClone, insertBeforeNode);
         }
+        copyRow.parentElement.insertBefore(clone, insertBeforeNode);
       }
     }
 
-    // Track last message row whenever user taps/presses inside a chat row.
-    document.addEventListener('pointerdown', function (ev) {
-      var rowEl = findMessageRowFromElement(ev.target);
-      if (rowEl) {
-        lastMessageRow = rowEl;
-      }
-    }, true);
-
-    function cancelLongPress() {
-      if (!longPressState) return;
-      if (longPressState.timer) {
-        clearTimeout(longPressState.timer);
-      }
-      longPressState = null;
-    }
-
-    function isInteractiveLongPressTarget(target) {
-      if (!target || !target.closest) return true;
-      if (target.closest('a, button, input, textarea, [contenteditable="true"], [data-native-chat-prompt-editor="true"], [data-orca-bigbang-compat]')) {
-        return true;
-      }
-      var roleBtn = target.closest('[role="button"]');
-      if (roleBtn && (!roleBtn.querySelector || !roleBtn.querySelector('p, pre, ul, ol, blockquote'))) {
-        return true;
-      }
-      return false;
-    }
-
-    function startLongPress(target, clientX, clientY) {
-      cancelLongPress();
-      if (!activeConfig || activeConfig.enabled !== '1') return;
-      if (isInteractiveLongPressTarget(target)) return;
-      var rowEl = findMessageRowFromElement(target);
-      if (!rowEl) return;
-      lastMessageRow = rowEl;
-      var state = {
-        rowEl: rowEl,
-        startX: clientX,
-        startY: clientY,
-        timer: 0
-      };
-      state.timer = setTimeout(function () {
-        if (longPressState !== state) return;
-        longPressState = null;
-        openBigBangForRow(state.rowEl);
-      }, LONG_PRESS_DELAY_MS);
-      longPressState = state;
-    }
-
-    function moveLongPress(clientX, clientY) {
-      if (!longPressState) return;
-      var dx = clientX - longPressState.startX;
-      var dy = clientY - longPressState.startY;
-      if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_LIMIT_PX) {
-        cancelLongPress();
-      }
-    }
-
+    // Passively record the touched/clicked message row without ever intercepting or blocking
+    // the WebShell's own long-press menu gesture.
     document.addEventListener('touchstart', function (ev) {
-      if (!ev.touches || ev.touches.length !== 1) {
-        cancelLongPress();
-        return;
-      }
-      startLongPress(ev.target, ev.touches[0].clientX, ev.touches[0].clientY);
+      var target = (ev.touches && ev.touches.length === 1 && ev.touches[0].target) || ev.target;
+      recordMessageRowFromTarget(target);
     }, { capture: true, passive: true });
-    document.addEventListener('touchmove', function (ev) {
-      if (!ev.touches || ev.touches.length !== 1) {
-        cancelLongPress();
-        return;
-      }
-      moveLongPress(ev.touches[0].clientX, ev.touches[0].clientY);
-    }, { capture: true, passive: true });
-    document.addEventListener('touchend', cancelLongPress, { capture: true, passive: true });
-    document.addEventListener('touchcancel', cancelLongPress, { capture: true, passive: true });
-
     document.addEventListener('pointerdown', function (ev) {
-      if (ev.pointerType === 'touch') return;
-      if (typeof ev.button === 'number' && ev.button !== 0) return;
-      startLongPress(ev.target, ev.clientX, ev.clientY);
+      recordMessageRowFromTarget(ev.target);
     }, true);
-    document.addEventListener('pointermove', function (ev) {
-      if (ev.pointerType === 'touch') return;
-      moveLongPress(ev.clientX, ev.clientY);
+    document.addEventListener('contextmenu', function (ev) {
+      recordMessageRowFromTarget(ev.target);
     }, true);
-    document.addEventListener('pointerup', cancelLongPress, true);
-    document.addEventListener('pointercancel', cancelLongPress, true);
-    window.addEventListener('scroll', cancelLongPress, true);
+    document.addEventListener('click', function (ev) {
+      recordMessageRowFromTarget(ev.target);
+    }, true);
 
     function cleanupInjected() {
-      cancelLongPress();
       var nodes = document.querySelectorAll('[data-orca-bigbang-compat]');
       for (var i = 0; i < nodes.length; i++) {
         if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
@@ -609,12 +637,42 @@ enum MobileWebShellIpadUxCompat {
       });
     }
 
+    function mutationTouchesActionSheet(mutations) {
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        if (m.type === 'attributes') return true;
+        if (!m.addedNodes || !m.addedNodes.length) continue;
+        for (var j = 0; j < m.addedNodes.length; j++) {
+          var n = m.addedNodes[j];
+          if (!n || n.nodeType !== 1) continue;
+          if (
+            (n.getAttribute && (n.getAttribute('aria-modal') === 'true' || n.getAttribute('data-testid') === 'bottom-drawer-sheet')) ||
+            (n.querySelector && n.querySelector('[aria-modal="true"], [data-testid="bottom-drawer-sheet"]'))
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     function ensureObserver() {
       if (observer || !document.documentElement) return;
-      observer = new MutationObserver(function () {
-        if (!syncing) scheduleSync();
+      observer = new MutationObserver(function (mutations) {
+        if (syncing) return;
+        if (mutationTouchesActionSheet(mutations)) {
+          syncNow();
+          scheduleSync();
+        } else {
+          scheduleSync();
+        }
       });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-modal']
+      });
     }
 
     globalThis.__orcaIpadUxCompat = {

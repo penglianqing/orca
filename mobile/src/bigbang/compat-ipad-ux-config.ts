@@ -7,6 +7,7 @@ export type CompatIpadUxConfig = {
   readonly copyMessageLabel: string
   readonly commonCopyLabel: string
   readonly selectTextLabel: string
+  readonly dismissDrawerLabel: string
   readonly bigBangLabel: string
 }
 
@@ -20,6 +21,7 @@ export function resolveCompatIpadUxConfig(t: Translate): CompatIpadUxConfig | nu
     copyMessageLabel: t('chat.message.copyMessage', 'Copy message'),
     commonCopyLabel: t('common.copy', 'Copy'),
     selectTextLabel: t('chat.messageActionsSheet.selectText', 'Select text'),
+    dismissDrawerLabel: t('components.mountedBottomDrawer.dismissDrawer', 'Dismiss drawer'),
     bigBangLabel: t('chat.bigBang.action', 'Big Bang')
   }
 }
