@@ -50,8 +50,39 @@ vi.mock('../theme/use-mobile-color-scheme', () => ({
   useMobileColors: () => ({ textSecondary: '#888888', chatCanvas: '#000000' })
 }))
 
+const appStateControl = vi.hoisted(() => {
+  const listeners = new Set<(state: string) => void>()
+  return {
+    currentState: 'active',
+    emit(next: string) {
+      this.currentState = next
+      for (const listener of listeners) {
+        listener(next)
+      }
+    },
+    reset() {
+      this.currentState = 'active'
+      listeners.clear()
+    },
+    addEventListener(_event: string, listener: (state: string) => void) {
+      listeners.add(listener)
+      return {
+        remove: () => {
+          listeners.delete(listener)
+        }
+      }
+    }
+  }
+})
+
 vi.mock('react-native', () => ({
   ActivityIndicator: 'ActivityIndicator',
+  AppState: {
+    get currentState() {
+      return appStateControl.currentState
+    },
+    addEventListener: appStateControl.addEventListener
+  },
   StyleSheet: {
     absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }
   },
@@ -60,6 +91,7 @@ vi.mock('react-native', () => ({
 
 describe('MobileVncPane', () => {
   beforeEach(() => {
+    appStateControl.reset()
     webViewLifecycle.mounts = 0
     webViewLifecycle.unmounts = 0
     webViewLifecycle.injectJavaScript.mockReset()
@@ -102,7 +134,9 @@ describe('MobileVncPane', () => {
     })
     expect(webViewLifecycle.mounts).toBe(2)
     expect(webViewLifecycle.unmounts).toBe(1)
-    renderer.unmount()
+    act(() => {
+      renderer.unmount()
+    })
   })
 
   it('routes window.open http/https targets into the same WebView and blocks unsafe schemes', () => {
@@ -138,7 +172,9 @@ describe('MobileVncPane', () => {
     expect(onShouldStart({ url: 'javascript:alert(1)', isTopFrame: true })).toBe(false)
     expect(onShouldStart({ url: 'file:///etc/passwd', isTopFrame: true })).toBe(false)
     expect(onShouldStart({ url: 'about:blank', isTopFrame: false })).toBe(true)
-    renderer.unmount()
+    act(() => {
+      renderer.unmount()
+    })
   })
 
   it('renders an actionable error view with Retry and Edit VNC URL on network errors', () => {
@@ -171,6 +207,44 @@ describe('MobileVncPane', () => {
     })
     // Retry remounts the WebView fresh.
     expect(renderer.root.findAllByType('mock-webview' as never)).toHaveLength(1)
-    renderer.unmount()
+    act(() => {
+      renderer.unmount()
+    })
+  })
+
+  it('unmounts WebView on AppState inactive/background and remounts cleanly on foreground return', () => {
+    const url = 'https://vnc.example.com:33000/?view=deep-connect'
+    let renderer!: ReactTestRenderer
+    act(() => {
+      renderer = create(<MobileVncPane url={url} reloadNonce={0} onEditUrl={vi.fn()} />)
+    })
+    expect(webViewLifecycle.mounts).toBe(1)
+    expect(webViewLifecycle.unmounts).toBe(0)
+    expect(renderer.root.findAllByType('mock-webview' as never)).toHaveLength(1)
+
+    // Locking iPad or pulling app switcher triggers inactive -> background.
+    act(() => {
+      appStateControl.emit('inactive')
+    })
+    expect(webViewLifecycle.unmounts).toBe(1)
+    expect(renderer.root.findAllByType('mock-webview' as never)).toHaveLength(0)
+
+    act(() => {
+      appStateControl.emit('background')
+    })
+    expect(webViewLifecycle.unmounts).toBe(1)
+    expect(renderer.root.findAllByType('mock-webview' as never)).toHaveLength(0)
+
+    // Returning to active remounts WebView fresh to reconnect with persisted cookies.
+    act(() => {
+      appStateControl.emit('active')
+    })
+    expect(webViewLifecycle.mounts).toBe(2)
+    expect(webViewLifecycle.unmounts).toBe(1)
+    expect(renderer.root.findAllByType('mock-webview' as never)).toHaveLength(1)
+
+    act(() => {
+      renderer.unmount()
+    })
   })
 })

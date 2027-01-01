@@ -22,6 +22,11 @@ const activateMobileSessionTabMock = vi.hoisted(() => vi.fn())
 const sessionTabCloseRequestMock = vi.hoisted(() => vi.fn())
 const asyncStore = vi.hoisted(() => new Map<string, string>())
 
+vi.mock('react-native', () => ({
+  Keyboard: { dismiss: vi.fn() },
+  Platform: { OS: 'ios', select: (spec: Record<string, unknown>) => spec.ios ?? spec.default }
+}))
+
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: {
     getItem: async (key: string) => asyncStore.get(key) ?? null,
@@ -81,7 +86,11 @@ describe('local VNC tab reconciliation and host RPC isolation', () => {
     const vncTab = createMobileLocalVncTab(worktreeId, 'https://vnc.example.com/?view=deep-connect')
 
     const merged = mergeOpenLocalVncTab(hostSnapshotTabs, vncTab)
-    expect(merged.map((tab) => tab.id)).toEqual(['term-1', 'term-2', mobileLocalVncTabId(worktreeId)])
+    expect(merged.map((tab) => tab.id)).toEqual([
+      'term-1',
+      'term-2',
+      mobileLocalVncTabId(worktreeId)
+    ])
 
     // Host snapshots must not kick the user off an actively viewed local VNC tab.
     const resolved = resolveActiveSessionTab(merged, {
@@ -134,6 +143,7 @@ describe('local VNC tab reconciliation and host RPC isolation', () => {
           tabSwitchSeqRef: { current: 0 }
         },
         documents: { markdownDocs: new Map(), fileDocs: new Map() },
+        creation: { pendingTab: null, setPendingTab: vi.fn() },
         panes: {
           setSplitTerminalHandles: vi.fn(),
           visibleTerminalHandlesRef: { current: [] }

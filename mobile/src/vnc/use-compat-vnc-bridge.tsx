@@ -25,6 +25,7 @@ import {
   type CompatVncWorkspace
 } from './compat-vnc-config'
 import { CompatVncOverlay, type CompatVncPaneLayout } from './CompatVncOverlay'
+import { useAppStateActive } from './use-app-state-active'
 
 const PENDING_WORKSPACE_VNC_TTL_MS = 10_000
 
@@ -59,6 +60,7 @@ export function useCompatVncBridge(args: {
 }) {
   const { hostId, initialPathname, initialParams, t } = args
   const enabledPlatform = Platform.OS === 'ios'
+  const isForeground = useAppStateActive()
 
   const [workspace, setWorkspace] = useState<CompatVncWorkspace | null>(() =>
     parseCompatVncWorkspaceFromHref(initialPathname, hostId, initialParams)
@@ -464,6 +466,7 @@ export function useCompatVncBridge(args: {
   const activeUrl = vncActive ? effectiveBoundUrl : null
   const showVncPane =
     enabledPlatform &&
+    isForeground &&
     vncActive &&
     activeUrl !== null &&
     layout !== null &&

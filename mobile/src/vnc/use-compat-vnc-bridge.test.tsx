@@ -3,8 +3,39 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Translate } from '../i18n/mobile-i18n'
 
 const mockStorage = vi.hoisted(() => new Map<string, string>())
+const vncPaneLifecycle = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }))
+const appStateControl = vi.hoisted(() => {
+  const listeners = new Set<(state: string) => void>()
+  return {
+    currentState: 'active',
+    emit(next: string) {
+      this.currentState = next
+      for (const listener of listeners) {
+        listener(next)
+      }
+    },
+    reset() {
+      this.currentState = 'active'
+      listeners.clear()
+    },
+    addEventListener(_event: string, listener: (state: string) => void) {
+      listeners.add(listener)
+      return {
+        remove: () => {
+          listeners.delete(listener)
+        }
+      }
+    }
+  }
+})
 
 vi.mock('react-native', () => ({
+  AppState: {
+    get currentState() {
+      return appStateControl.currentState
+    },
+    addEventListener: appStateControl.addEventListener
+  },
   Platform: { OS: 'ios' },
   StyleSheet: {
     create: <T,>(s: T): T => s,
@@ -43,9 +74,20 @@ vi.mock('../components/sheets/ActionSheetModal', () => ({
   ActionSheetModal: () => null
 }))
 
-vi.mock('./MobileVncPane', () => ({
-  MobileVncPane: () => null
-}))
+vi.mock('./MobileVncPane', async () => {
+  const React = await import('react')
+  return {
+    MobileVncPane: function MockMobileVncPane(props: Record<string, unknown>) {
+      React.useEffect(() => {
+        vncPaneLifecycle.mounts += 1
+        return () => {
+          vncPaneLifecycle.unmounts += 1
+        }
+      }, [])
+      return React.createElement('mock-vnc-pane', props)
+    }
+  }
+})
 
 vi.mock('./MobileVncUrlSheet', () => ({
   MobileVncUrlSheet: () => null
@@ -74,6 +116,9 @@ const t = ((_key: string, fallback: string, vars?: Record<string, string | numbe
 describe('useCompatVncBridge', () => {
   beforeEach(() => {
     mockStorage.clear()
+    appStateControl.reset()
+    vncPaneLifecycle.mounts = 0
+    vncPaneLifecycle.unmounts = 0
     resetOpenMobileVncTabsForTests()
     ;(Platform as { OS: string }).OS = 'ios'
   })
@@ -290,6 +335,89 @@ describe('useCompatVncBridge', () => {
     })
     expect(latest.compatVncConfig?.vncActive).toBe('0')
     expect(getActiveMobileVncWorkspaceKey()).toBeNull()
+
+    act(() => {
+      renderer!.unmount()
+    })
+  })
+
+  it('unmounts MobileVncPane on AppState background/inactive while preserving active VNC tab, and remounts on foreground return', async () => {
+    await saveMobileVncUrl(
+      { hostId: 'host-1', executionHost: undefined, worktreeId: 'wt-alpha' },
+      'https://vnc.example.com:33000/?view=deep-connect&type=vnc'
+    )
+
+    let latest!: ReturnType<typeof useCompatVncBridge>
+    function Harness() {
+      latest = useCompatVncBridge({
+        hostId: 'host-1',
+        initialPathname: '/h/host-1/session/wt-alpha',
+        initialParams: { name: 'Alpha' },
+        t
+      })
+      return latest.overlay
+    }
+
+    let renderer: ReactTestRenderer
+    await act(async () => {
+      renderer = create(<Harness />)
+      await Promise.resolve()
+    })
+
+    act(() => {
+      latest.handleCompatVncEvent({ action: 'openVnc' })
+      latest.handleCompatVncEvent({
+        action: 'layout',
+        left: 0,
+        top: 56,
+        width: 1024,
+        height: 700,
+        overlayBlocked: false
+      })
+    })
+    expect(latest.compatVncConfig?.vncOpen).toBe('1')
+    expect(latest.compatVncConfig?.vncActive).toBe('1')
+    expect(vncPaneLifecycle.mounts).toBe(1)
+    expect(vncPaneLifecycle.unmounts).toBe(0)
+    expect(renderer!.root.findAllByType('mock-vnc-pane' as never)).toHaveLength(1)
+
+    // Entering inactive / background MUST immediately unmount MobileVncPane while keeping VNC tab open & active.
+    act(() => {
+      appStateControl.emit('inactive')
+    })
+    expect(latest.compatVncConfig?.vncOpen).toBe('1')
+    expect(latest.compatVncConfig?.vncActive).toBe('1')
+    expect(vncPaneLifecycle.unmounts).toBe(1)
+    expect(renderer!.root.findAllByType('mock-vnc-pane' as never)).toHaveLength(0)
+
+    act(() => {
+      appStateControl.emit('background')
+    })
+    expect(latest.compatVncConfig?.vncOpen).toBe('1')
+    expect(latest.compatVncConfig?.vncActive).toBe('1')
+    expect(renderer!.root.findAllByType('mock-vnc-pane' as never)).toHaveLength(0)
+
+    // Returning to active MUST automatically remount MobileVncPane so it reconnects with persisted cookies.
+    act(() => {
+      appStateControl.emit('active')
+    })
+    expect(latest.compatVncConfig?.vncOpen).toBe('1')
+    expect(latest.compatVncConfig?.vncActive).toBe('1')
+    expect(vncPaneLifecycle.mounts).toBe(2)
+    expect(vncPaneLifecycle.unmounts).toBe(1)
+    expect(renderer!.root.findAllByType('mock-vnc-pane' as never)).toHaveLength(1)
+
+    // Deactivating VNC tab and cycling background -> active must NOT remount VNC pane.
+    act(() => {
+      latest.handleCompatVncEvent({ action: 'deactivateVnc' })
+    })
+    expect(vncPaneLifecycle.unmounts).toBe(2)
+    act(() => {
+      appStateControl.emit('background')
+      appStateControl.emit('active')
+    })
+    expect(vncPaneLifecycle.mounts).toBe(2)
+    expect(renderer!.root.findAllByType('mock-vnc-pane' as never)).toHaveLength(0)
 
     act(() => {
       renderer!.unmount()

@@ -14,6 +14,7 @@ import {
   getMobileVncHostLabel,
   resolveAllowedMobileVncNavigationUrl
 } from './mobile-vnc-url'
+import { useAppStateActive } from './use-app-state-active'
 
 type Props = {
   /** Bound workspace VNC URL. Component mounts only while the local VNC tab is active. */
@@ -52,6 +53,7 @@ export function MobileVncPane({ url, reloadNonce, onEditUrl }: Props) {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
   const t = useMobileTranslation()
+  const isForeground = useAppStateActive()
   const webViewRef = useRef<WebView>(null)
   const currentUrlRef = useRef(url)
 
@@ -61,11 +63,14 @@ export function MobileVncPane({ url, reloadNonce, onEditUrl }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!isForeground) {
+      return
+    }
     currentUrlRef.current = url
     setSourceUri(url)
     setLoading(true)
     setLoadError(null)
-  }, [url, reloadNonce])
+  }, [isForeground, url, reloadNonce])
 
   const handleRetry = useCallback(() => {
     currentUrlRef.current = url
@@ -105,6 +110,11 @@ export function MobileVncPane({ url, reloadNonce, onEditUrl }: Props) {
   }, [])
 
   const hostLabel = getMobileVncHostLabel(url)
+
+  // Unmount WKWebView immediately when the app leaves foreground-active so iPad lock/app-switch drops the VNC socket cleanly.
+  if (!isForeground) {
+    return <View style={styles.container} />
+  }
 
   if (loadError) {
     return (

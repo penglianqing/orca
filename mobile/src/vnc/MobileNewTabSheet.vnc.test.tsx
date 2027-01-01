@@ -5,6 +5,13 @@ import { MobileNewTabSheet, type MobileNewTabBotActions } from '../session/tabs/
 
 const drawerCallbacks = vi.hoisted(() => ({ onAfterClose: null as (() => void) | null }))
 
+vi.mock('react-native-reanimated', () => ({
+  default: { View: 'Animated.View' },
+  useAnimatedStyle: () => ({}),
+  useSharedValue: (value: unknown) => ({ value }),
+  withTiming: (value: unknown) => value
+}))
+
 vi.mock('lucide-react-native', () => ({
   FileText: 'FileText',
   Globe: 'Globe',

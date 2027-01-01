@@ -185,11 +185,13 @@ export function MobileSessionActiveContent(props: {
   )
   const cover = activeLocalVncTab ? (
     <View style={styles.browserFrame}>
-      <MobileVncPane
-        url={activeLocalVncTab.url}
-        reloadNonce={controller.vnc.reloadNonce}
-        onEditUrl={controller.vnc.openEditUrlSheet}
-      />
+      {controller.vnc.isForeground ? (
+        <MobileVncPane
+          url={activeLocalVncTab.url}
+          reloadNonce={controller.vnc.reloadNonce}
+          onEditUrl={controller.vnc.openEditUrlSheet}
+        />
+      ) : null}
       {toast}
     </View>
   ) : showLoadingState || showEmptyState || showOfflineState ? (

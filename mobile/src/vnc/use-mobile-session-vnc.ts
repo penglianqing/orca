@@ -14,6 +14,7 @@ import {
 } from './mobile-vnc-storage'
 import { createMobileLocalVncTab, mergeOpenLocalVncTab } from './mobile-vnc-tab'
 import { getMobileVncHostLabel } from './mobile-vnc-url'
+import { useAppStateActive } from './use-app-state-active'
 
 export type MobileSessionVncScope = Pick<
   MobileSessionGroups,
@@ -35,6 +36,7 @@ export function useMobileSessionVnc(scope: MobileSessionVncScope) {
   const [boundUrl, setBoundUrl] = useState<string | null>(null)
   const [showUrlSheet, setShowUrlSheet] = useState(false)
   const [reloadNonce, setReloadNonce] = useState(0)
+  const isForeground = useAppStateActive()
   const loadedScopeKeyRef = useRef<string | null>(null)
   const boundUrlRef = useRef<string | null>(null)
   boundUrlRef.current = boundUrl
@@ -145,6 +147,7 @@ export function useMobileSessionVnc(scope: MobileSessionVncScope) {
     boundHostLabel: getMobileVncHostLabel(boundUrl),
     showUrlSheet,
     reloadNonce,
+    isForeground,
     handleNewTabVncPress,
     openEditUrlSheet,
     closeUrlSheet,

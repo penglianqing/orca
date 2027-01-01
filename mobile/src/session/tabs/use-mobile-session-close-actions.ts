@@ -351,7 +351,7 @@ export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsSco
         selectedSessionTabIdRef.current = landing?.id ?? null
       }
       if (landing) {
-        switchSessionTab(landing)
+        switchSessionTabRef.current?.(landing)
       } else if (activeSessionTabIdRef.current === tab.id) {
         activeSessionTabTypeRef.current = null
         activeSessionTabIdRef.current = null
