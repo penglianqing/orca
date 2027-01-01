@@ -11,6 +11,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   let onCompatDrawingAction = EventDispatcher()
   let onCompatAnnotateRequest = EventDispatcher()
   let onCompatVncEvent = EventDispatcher()
+  let onCompatIpadUxEvent = EventDispatcher()
 
   private let backEdgeSwipe = MobileWebShellBackEdgeSwipe()
   private let interactiveKeyboardDismiss = MobileWebShellInteractiveKeyboardDismiss()
@@ -23,6 +24,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   private var appPage = false
   private var compatDrawingConfig: [String: String]?
   private var compatVncConfig: [String: String]?
+  private var compatIpadUxConfig: [String: String]?
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -87,6 +89,10 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
     compatVncConfig = value
     document?.setCompatVncConfig(value)
   }
+  func setCompatIpadUxConfig(_ value: [String: String]?) {
+    compatIpadUxConfig = value
+    document?.setCompatIpadUxConfig(value)
+  }
   func setGenerationDirectory(_ value: String) {
     generationDirectory = value
   }
@@ -114,6 +120,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
     )
     document.setCompatDrawingConfig(compatDrawingConfig)
     document.setCompatVncConfig(compatVncConfig)
+    document.setCompatIpadUxConfig(compatIpadUxConfig)
   }
 
   func postBridgeMessage(_ json: String, promise: Promise) throws {
@@ -161,5 +168,9 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
 
   func documentCompatVncEvent(_ payload: [String: Any]) {
     onCompatVncEvent(payload)
+  }
+
+  func documentCompatIpadUxEvent(_ payload: [String: Any]) {
+    onCompatIpadUxEvent(payload)
   }
 }

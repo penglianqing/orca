@@ -99,7 +99,11 @@ export function MobileNativeChatComposerField(props: MobileNativeChatComposerFie
       composingText: composition.text,
       primaryModifier: primaryModifierKey(),
       canSubmit: props.onKeyboardSubmit !== undefined,
-      canAcceptSuggestion: props.onAcceptSuggestion !== undefined && value === ''
+      canAcceptSuggestion: props.onAcceptSuggestion !== undefined && value === '',
+      hardwareKeyboardEnterSubmits:
+        (globalThis as { __orcaIpadHardwareKeyboardConnected?: boolean })
+          .__orcaIpadHardwareKeyboardConnected === true,
+      suggestionMenuOpen: props.suggestionMenuOpen === true
     })
     if (action === 'pass') {
       return

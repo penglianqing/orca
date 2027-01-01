@@ -18,6 +18,7 @@ import {
   type MobileNativeChatImageSet
 } from './mobile-native-chat-image-set'
 import { MobileNativeChatMessageActionsSheet } from './MobileNativeChatMessageActionsSheet'
+import { MobileBigBangModal } from '../../../../bigbang/MobileBigBangModal'
 import { MobileLinkActionSheet } from '../../../../browser/link-open/MobileLinkActionSheet'
 import { openMobileWebLink } from '../../../../browser/link-open/mobile-web-link-open'
 import type { MobileLinkOpenMode } from '../../../../storage/preferences'
@@ -83,6 +84,7 @@ export function MobileNativeChatRowOverlaysHost({
   const [shown, setShown] = useMobileNativeChatConversationState<{
     image?: MobileNativeChatViewedImage
     actionsFor?: { message: NativeChatMessage; rewindable?: true }
+    bigBangText?: string
     link?: string
   }>(conversation)
   const images = useMemo(() => createMobileNativeChatImageSet(), [])
@@ -113,6 +115,11 @@ export function MobileNativeChatRowOverlaysHost({
         setShown({ actionsFor: { message, ...(options?.rewindable ? { rewindable: true } : {}) } })
       },
       openRewind,
+      openBigBang: (text: string) => {
+        if (text.trim().length > 0) {
+          setShown({ bigBangText: text })
+        }
+      },
       imageSource,
       routeLink,
       openLinkInOrca: onOpenUrlInOrca,
@@ -142,6 +149,8 @@ export function MobileNativeChatRowOverlaysHost({
         editDraft={composerPresent ? editDraft : undefined}
         onClose={close}
       />
+    ) : shown?.bigBangText ? (
+      <MobileBigBangModal visible text={shown.bigBangText} onClose={close} />
     ) : shown?.link ? (
       <MobileLinkActionSheet url={shown.link} onClose={close} openInOrca={onOpenUrlInOrca} />
     ) : null

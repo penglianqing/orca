@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { Pressable } from 'react-native'
-import { Ellipsis } from 'lucide-react-native'
+import { Ellipsis, Sparkles } from 'lucide-react-native'
 import type { NativeChatMessage } from '#shared/native-chat/native-chat-types'
 import {
   chatActionButton,
@@ -14,7 +14,7 @@ import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { MobileNativeChatRowOverlaysContext } from './mobile-native-chat-row-overlays'
 
-/** Copy, then ⋯ for the rest (time, select, fork), under an agent's reply. */
+/** Copy, Big Bang, then ⋯ for the rest (time, select, fork), under an agent's reply. */
 export function MobileNativeChatResponseActions({
   message,
   copyText
@@ -24,7 +24,7 @@ export function MobileNativeChatResponseActions({
 }): React.JSX.Element {
   const colors = useMobileColors()
   const t = useMobileTranslation()
-  const { openActions } = useContext(MobileNativeChatRowOverlaysContext)
+  const { openActions, openBigBang } = useContext(MobileNativeChatRowOverlaysContext)
   return (
     <>
       {copyText.length > 0 ? (
@@ -34,6 +34,16 @@ export function MobileNativeChatResponseActions({
           chatAction
           accessibilityLabel={t('chat.message.copyMessage', 'Copy message')}
         />
+      ) : null}
+      {copyText.length > 0 && openBigBang ? (
+        <Pressable
+          style={({ pressed }) => [chatActionButton, pressed && pressedStyle]}
+          accessibilityRole="button"
+          accessibilityLabel={t('chat.bigBang.action', 'Big Bang')}
+          onPress={() => openBigBang(copyText)}
+        >
+          <Sparkles {...chatActionIcon} color={colors.textMuted} />
+        </Pressable>
       ) : null}
       <Pressable
         style={({ pressed }) => [

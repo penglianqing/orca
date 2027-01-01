@@ -1,4 +1,5 @@
 import ExpoModulesCore
+import GameController
 import WebKit
 
 private let networkBlockIdentifier = "dev.orca.mobile-web-shell.network-block-v1"
@@ -237,6 +238,17 @@ private final class MobileWebShellVncCompatReceiver: NSObject, WKScriptMessageHa
   }
 }
 
+private final class MobileWebShellIpadUxCompatReceiver: NSObject, WKScriptMessageHandler {
+  weak var document: MobileWebShellDocument?
+
+  func userContentController(
+    _ controller: WKUserContentController,
+    didReceive message: WKScriptMessage
+  ) {
+    document?.receiveCompatIpadUxMessage(message)
+  }
+}
+
 /// The RN host sees this, never the page: it is the difference between a request that failed and
 /// one that never settles.
 internal final class MobileWebShellBridgeDeliveryFailedException: GenericException<String>,
@@ -268,6 +280,7 @@ protocol MobileWebShellDocumentSink: AnyObject {
   func documentCompatDrawingAction(_ action: String)
   func documentCompatAnnotateRequest(_ payload: [String: Any])
   func documentCompatVncEvent(_ payload: [String: Any])
+  func documentCompatIpadUxEvent(_ payload: [String: Any])
 }
 
 /// One WKWebView and every fence on it, apart from React. The view hosts it and lays it out.
@@ -281,10 +294,12 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
   private let bridgeReceiver = MobileWebShellBridgeReceiver()
   private let drawingCompatReceiver = MobileWebShellDrawingCompatReceiver()
   private let vncCompatReceiver = MobileWebShellVncCompatReceiver()
+  private let ipadUxCompatReceiver = MobileWebShellIpadUxCompatReceiver()
   private let bridgeGate = MobileWebShellBridgeGate()
   private var bridgeInstalled = false
   private var compatDrawingConfig: [String: String]?
   private var compatVncConfig: [String: String]?
+  private var compatIpadUxConfig: [String: String]?
   private var bridgeTarget = MobileWebShellBridgeTarget<WKFrameInfo>()
   private var applied: MobileWebShellAppliedProps?
   private var appliedSessionId: String? { applied?.sessionId }
@@ -310,11 +325,13 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     configuration.userContentController.addUserScript(Self.makeBlockerScript())
     configuration.userContentController.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
     configuration.userContentController.addUserScript(MobileWebShellVncCompat.makeUserScript())
+    configuration.userContentController.addUserScript(MobileWebShellIpadUxCompat.makeUserScript())
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     bridgeReceiver.document = self
     drawingCompatReceiver.document = self
     vncCompatReceiver.document = self
+    ipadUxCompatReceiver.document = self
     configuration.userContentController.add(
       drawingCompatReceiver,
       name: MobileWebShellDrawingCompat.handlerName
@@ -322,6 +339,10 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     configuration.userContentController.add(
       vncCompatReceiver,
       name: MobileWebShellVncCompat.handlerName
+    )
+    configuration.userContentController.add(
+      ipadUxCompatReceiver,
+      name: MobileWebShellIpadUxCompat.handlerName
     )
     webView.navigationDelegate = self
     webView.uiDelegate = self
@@ -347,6 +368,13 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
         forName: name, object: nil, queue: .main
       ) { [weak self] _ in
         self?.loadWhenIsolated()
+      })
+    }
+    for name in [Notification.Name.GCKeyboardDidConnect, Notification.Name.GCKeyboardDidDisconnect] {
+      windowObservers.append(NotificationCenter.default.addObserver(
+        forName: name, object: nil, queue: .main
+      ) { [weak self] _ in
+        self?.syncHardwareKeyboardState()
       })
     }
     installNetworkBlock(into: configuration.userContentController)
@@ -464,6 +492,7 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
       controller.addUserScript(Self.makeBlockerScript())
       controller.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
       controller.addUserScript(MobileWebShellVncCompat.makeUserScript())
+      controller.addUserScript(MobileWebShellIpadUxCompat.makeUserScript())
     }
     bridgeInstalled = bridgeEnabled
   }
@@ -476,6 +505,55 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
   func setCompatVncConfig(_ config: [String: String]?) {
     compatVncConfig = config
     applyCompatVncConfig()
+  }
+
+  func setCompatIpadUxConfig(_ config: [String: String]?) {
+    compatIpadUxConfig = config
+    applyCompatIpadUxConfig()
+    syncHardwareKeyboardState()
+  }
+
+  private func applyCompatIpadUxConfig() {
+    guard !destroyed else { return }
+    let argument: Any = compatIpadUxConfig ?? NSNull()
+    webView.callAsyncJavaScript(
+      MobileWebShellIpadUxCompat.configureCallScript(),
+      arguments: ["cfg": argument],
+      in: nil,
+      in: .page
+    ) { _ in }
+  }
+
+  private func syncHardwareKeyboardState() {
+    guard !destroyed else { return }
+    let connected = GCKeyboard.coalesced != nil
+    webView.callAsyncJavaScript(
+      MobileWebShellIpadUxCompat.hardwareKeyboardSyncScript(),
+      arguments: ["connected": connected],
+      in: nil,
+      in: .page
+    ) { _ in }
+  }
+
+  fileprivate func receiveCompatIpadUxMessage(_ message: WKScriptMessage) {
+    guard
+      compatIpadUxConfig != nil,
+      message.webView === webView,
+      message.frameInfo.isMainFrame,
+      let dict = message.body as? [String: Any],
+      let action = dict["action"] as? String
+    else { return }
+    switch action {
+    case "openBigBang":
+      if let text = dict["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        sink?.documentCompatIpadUxEvent([
+          "action": "openBigBang",
+          "text": text,
+        ])
+      }
+    default:
+      break
+    }
   }
 
   private func applyCompatVncConfig() {
@@ -619,6 +697,8 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     if firstBridgeFrame {
       applyCompatDrawingConfig()
       applyCompatVncConfig()
+      applyCompatIpadUxConfig()
+      syncHardwareKeyboardState()
     }
     sink?.documentBridgeMessage(json)
   }
@@ -843,6 +923,8 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     MobileWebShellWarmUp.release()
     applyCompatDrawingConfig()
     applyCompatVncConfig()
+    applyCompatIpadUxConfig()
+    syncHardwareKeyboardState()
     emit(loadState.finished())
   }
 

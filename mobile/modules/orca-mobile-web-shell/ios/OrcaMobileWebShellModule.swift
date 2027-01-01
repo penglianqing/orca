@@ -110,7 +110,7 @@ public class OrcaMobileWebShellModule: Module {
     }
 
     View(OrcaMobileWebShellView.self) {
-      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange", "onCompatDrawingAction", "onCompatAnnotateRequest", "onCompatVncEvent")
+      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange", "onCompatDrawingAction", "onCompatAnnotateRequest", "onCompatVncEvent", "onCompatIpadUxEvent")
 
       Prop("generationDirectory") { (view: OrcaMobileWebShellView, value: String) in
         view.setGenerationDirectory(value)
@@ -146,6 +146,10 @@ public class OrcaMobileWebShellModule: Module {
 
       Prop("compatVncConfig") { (view: OrcaMobileWebShellView, value: [String: String]?) in
         view.setCompatVncConfig(value)
+      }
+
+      Prop("compatIpadUxConfig") { (view: OrcaMobileWebShellView, value: [String: String]?) in
+        view.setCompatIpadUxConfig(value)
       }
 
       AsyncFunction("postBridgeMessage") {

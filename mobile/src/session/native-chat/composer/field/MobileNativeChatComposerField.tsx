@@ -1,15 +1,20 @@
-import { useState } from 'react'
-import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
   mobileNativeChatComposerSkillStylesSheet,
   type MobileNativeChatComposerFieldProps
 } from './mobile-native-chat-composer-field-skill'
+import { mobileNativeChatComposerFieldKeyAction } from './mobile-native-chat-composer-field-key'
 import { MobileNativeChatComposerFieldCopy } from './MobileNativeChatComposerFieldCopy'
 import {
   composerInputStylesSheet,
   MESSAGE_MAX_HEIGHT,
   MESSAGE_MIN_HEIGHT
 } from '../../../../components/composer-input/composer-input-styles'
+import {
+  getHardwareKeyboardState,
+  useHardwareKeyboardComposerState
+} from '../../../../platform/keyboard/hardware-keyboard'
 import { useThemedStyles } from '../../../../theme/themed-styles'
 
 export function MobileNativeChatComposerField({
@@ -18,9 +23,12 @@ export function MobileNativeChatComposerField({
   dictationPreview,
   placeholder,
   ref,
-  onKeyboardSubmit: _onKeyboardSubmit,
+  onKeyboardSubmit,
+  suggestionMenuOpen = false,
   onAcceptSuggestion: _onAcceptSuggestion,
   onWebPaste: _onWebPaste,
+  onFocus,
+  onBlur,
   minHeight,
   maxHeight,
   mentionBots: _mentionBots,
@@ -40,6 +48,107 @@ export function MobileNativeChatComposerField({
       ? null
       : { minHeight: Math.min(Math.max(minHeight, MESSAGE_MIN_HEIGHT), heightCap) }
   const [fieldHeight, setFieldHeight] = useState(0)
+  const [focused, setFocused] = useState(false)
+
+  const handleCmdEnter = useCallback(() => {
+    if (!onKeyboardSubmit) {
+      return
+    }
+    const live = getHardwareKeyboardState()
+    const action = mobileNativeChatComposerFieldKeyAction(
+      {
+        key: 'Enter',
+        keyCode: 13,
+        isComposing: live.isComposing,
+        repeat: false,
+        shiftKey: live.shift,
+        altKey: live.alt,
+        ctrlKey: live.ctrl,
+        metaKey: true
+      },
+      {
+        composingText: '',
+        primaryModifier: 'Meta',
+        canSubmit: true,
+        canAcceptSuggestion: false,
+        hardwareKeyboardEnterSubmits: live.connected,
+        suggestionMenuOpen
+      }
+    )
+    if (action === 'submit') {
+      onKeyboardSubmit()
+    }
+  }, [onKeyboardSubmit, suggestionMenuOpen])
+
+  const hwKeyboard = useHardwareKeyboardComposerState({
+    enabled: Platform.OS === 'ios' && onKeyboardSubmit !== undefined,
+    focused,
+    onCmdEnter: handleCmdEnter
+  })
+
+  // Plain Enter submits ONLY when an iOS hardware keyboard is attached, no modifier key
+  // (Shift/Alt/Ctrl/Cmd) is held, and no suggestion picker owns Enter. Pure touch software
+  // keyboards keep submitBehavior="newline" so Return always inserts a newline.
+  const hardwarePlainEnterSubmits =
+    Platform.OS === 'ios' &&
+    onKeyboardSubmit !== undefined &&
+    hwKeyboard.connected &&
+    !suggestionMenuOpen &&
+    !hwKeyboard.modifiers.shift &&
+    !hwKeyboard.modifiers.alt &&
+    !hwKeyboard.modifiers.ctrl &&
+    !hwKeyboard.modifiers.meta
+
+  const handleSubmitEditing = useCallback(() => {
+    if (!onKeyboardSubmit) {
+      return
+    }
+    const live = getHardwareKeyboardState()
+    const action = mobileNativeChatComposerFieldKeyAction(
+      {
+        key: 'Enter',
+        keyCode: 13,
+        isComposing: live.isComposing,
+        repeat: false,
+        shiftKey: live.shift,
+        altKey: live.alt,
+        ctrlKey: live.ctrl,
+        metaKey: live.meta
+      },
+      {
+        composingText: '',
+        primaryModifier: 'Meta',
+        canSubmit: true,
+        canAcceptSuggestion: false,
+        hardwareKeyboardEnterSubmits: live.connected,
+        suggestionMenuOpen
+      }
+    )
+    if (action === 'submit') {
+      onKeyboardSubmit()
+    }
+  }, [onKeyboardSubmit, suggestionMenuOpen])
+
+  const handleFocus = useCallback(() => {
+    setFocused(true)
+    onFocus?.()
+  }, [onFocus])
+
+  const handleBlur = useCallback(() => {
+    setFocused(false)
+    onBlur?.()
+  }, [onBlur])
+
+  const submitProps =
+    Platform.OS === 'ios' && onKeyboardSubmit !== undefined
+      ? {
+          submitBehavior: (hardwarePlainEnterSubmits ? 'submit' : 'newline') as
+            | 'submit'
+            | 'newline',
+          onSubmitEditing: hardwarePlainEnterSubmits ? handleSubmitEditing : undefined
+        }
+      : {}
+
   // Keep one tree so a skill or dictation coming and going cannot remount the field and drop focus.
   return (
     <View
@@ -51,6 +160,9 @@ export function MobileNativeChatComposerField({
           ref={ref}
           style={[composerInputStyles.messageText, floor, cap]}
           placeholder={placeholder}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          {...submitProps}
           {...props}
         >
           <Text style={styles.token}>{skillToken}</Text>
@@ -68,6 +180,9 @@ export function MobileNativeChatComposerField({
             dictationPreview && frameStyles.hiddenText
           ]}
           placeholder={dictationPreview ? undefined : placeholder}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          {...submitProps}
           {...props}
         />
       )}

@@ -14,6 +14,14 @@ export type MobileNativeChatComposerFieldKeyContext = {
   primaryModifier: 'Meta' | 'Control'
   canSubmit: boolean
   canAcceptSuggestion: boolean
+  /**
+   * When true (external hardware keyboard attached on iPad), plain Enter (no Shift/Alt/Ctrl/Meta)
+   * submits the message while Shift+Enter inserts a newline. When false (on-screen touch keyboard),
+   * plain Enter passes through to insert a newline.
+   */
+  hardwareKeyboardEnterSubmits?: boolean
+  /** When true, an autocomplete/slash/mention popup is visible and must consume Enter. */
+  suggestionMenuOpen?: boolean
 }
 
 /** `swallow` blocks a held key's repeats without acting on them again. */
@@ -31,18 +39,28 @@ export function mobileNativeChatComposerFieldKeyAction(
   if (key.keyCode === 229) {
     return 'pass'
   }
-  const submit =
+  const chordSubmit =
     context.canSubmit &&
     key.key === 'Enter' &&
     !key.shiftKey &&
     !key.altKey &&
     (context.primaryModifier === 'Meta' ? key.metaKey && !key.ctrlKey : key.ctrlKey && !key.metaKey)
+  const plainEnterSubmit =
+    context.canSubmit &&
+    context.hardwareKeyboardEnterSubmits === true &&
+    context.suggestionMenuOpen !== true &&
+    key.key === 'Enter' &&
+    !key.shiftKey &&
+    !key.altKey &&
+    !key.ctrlKey &&
+    !key.metaKey
+  const submit = chordSubmit || plainEnterSubmit
   // Samsung Keyboard passes the send chord through mid-syllable as a real key (keyCode 13, not 229) and leaves
   // the composition open. Hangul has no conversion step, so a composing syllable, already in the value, is final
-  // text and the chord acts as it would after a commit. Text in other scripts may still need conversion.
+  // text and the chord acts as it would after a commit. Text in other scripts (and plain Enter) may still need conversion.
   if (
     key.isComposing &&
-    !(submit && key.keyCode === 13 && HANGUL_TEXT.test(context.composingText))
+    !(chordSubmit && key.keyCode === 13 && HANGUL_TEXT.test(context.composingText))
   ) {
     return 'pass'
   }

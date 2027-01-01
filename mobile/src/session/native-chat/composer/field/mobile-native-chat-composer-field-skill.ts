@@ -12,6 +12,8 @@ export type MobileNativeChatComposerFieldProps = Omit<
   value: string
   skillToken: string | null
   onKeyboardSubmit?: () => void
+  /** True while the slash/mention/file suggestion picker is visible and owns Enter. */
+  suggestionMenuOpen?: boolean
   /** Accepts an active ghost prompt suggestion from a hardware keyboard (Tab / ArrowRight). */
   onAcceptSuggestion?: () => void
   /** The page's DOM paste event; native fields have none. */

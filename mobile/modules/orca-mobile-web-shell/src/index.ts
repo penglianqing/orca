@@ -114,6 +114,21 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
         }
     >
   ) => void
+  // iPad stock-bundle compat: hardware keyboard Enter-to-send + message Big Bang word-selection copy.
+  compatIpadUxConfig?: {
+    readonly enabled: '1' | '0'
+    readonly sendMessageLabel: string
+    readonly copyMessageLabel: string
+    readonly commonCopyLabel: string
+    readonly selectTextLabel: string
+    readonly bigBangLabel: string
+  } | null
+  onCompatIpadUxEvent?: (
+    event: NativeSyntheticEvent<{
+      action: 'openBigBang'
+      text: string
+    }>
+  ) => void
 }
 
 /** What a ref on the view carries. Expo puts the view's functions on the component prototype. */

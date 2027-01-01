@@ -13,6 +13,7 @@ import {
   MessageSquarePlus,
   Pencil,
   Quote,
+  Sparkles,
   TextSelect,
   Trash2
 } from 'lucide-react-native'
@@ -40,6 +41,7 @@ import { useMobileMessageTime } from '../messages/use-mobile-message-time'
 import { MobileNativeChatRewindContext } from './mobile-native-chat-rewind-context'
 import { MobileNativeChatRowOverlaysContext } from './mobile-native-chat-row-overlays'
 import { MobileNativeChatSelectTextPage } from './MobileNativeChatSelectTextPage'
+import { MobileBigBangModal } from '../../../../bigbang/MobileBigBangModal'
 import { subscribeToNothing } from '../../../../../../src/shared/collections/subscribe-to-nothing'
 
 type Props = {
@@ -61,8 +63,9 @@ export function MobileNativeChatMessageActionsSheet({
   const clipboard = useClipboardWriter()
   const [sheetVisible, setSheetVisible] = useState(true)
   const [selecting, setSelecting] = useState(false)
+  const [bigBanging, setBigBanging] = useState(false)
   // Wait for the drawer to unmount before presenting another native modal.
-  const rewindAfterClose = useRef(false)
+  const afterCloseAction = useRef<'bigBang' | 'rewind' | null>(null)
   // Streaming updates must not reset an active native text selection.
   const [text] = useState(() =>
     mobileNativeChatDisplayCopyText(message, t('bots.chat.nothingToReport', 'Nothing to report'))
@@ -145,7 +148,7 @@ export function MobileNativeChatMessageActionsSheet({
     hint: rewindDisabledReason ?? undefined,
     hintLines: 4,
     accessibilityLabel: rewindDisabledReason ? `${editLabel}, ${rewindDisabledReason}` : undefined,
-    onPress: () => void (rewindAfterClose.current = true)
+    onPress: () => void (afterCloseAction.current = 'rewind')
   }
   const copyAction: ActionSheetAction = {
     id: 'copyMessage',
@@ -153,6 +156,15 @@ export function MobileNativeChatMessageActionsSheet({
     icon: Copy,
     disabled: text.length === 0,
     onPress: () => copyText(text)
+  }
+  const bigBangAction: ActionSheetAction = {
+    id: 'bigBang',
+    label: t('chat.bigBang.action', 'Big Bang'),
+    icon: Sparkles,
+    disabled: text.trim().length === 0,
+    onPress: () => {
+      afterCloseAction.current = 'bigBang'
+    }
   }
   const selectTextAction: ActionSheetAction = {
     id: 'selectText',
@@ -183,10 +195,11 @@ export function MobileNativeChatMessageActionsSheet({
           onPress: () => void mirror.post(message.id, 'delete')
         }
       : null
-  // Your own message: Copy, Edit (rewind to it and resend) where the chat can rewind to it, else Copy & start
+  // Your own message: Copy, Big Bang, Edit (rewind to it and resend) where the chat can rewind to it, else Copy & start
   // new chat where offered, and Select text; Delete from Slack once mirrored.
   const ownMessageActions: ActionSheetAction[] = [
     { ...copyAction, label: t('common.copy', 'Copy') },
+    bigBangAction,
     ...(showEditAndResend ? [editAction] : []),
     ...(fallbackAction ? [fallbackAction] : []),
     selectTextAction,
@@ -206,6 +219,7 @@ export function MobileNativeChatMessageActionsSheet({
           ? ownMessageActions
           : [
               copyAction,
+              bigBangAction,
               ...(quoteListed
                 ? [
                     {
@@ -235,36 +249,44 @@ export function MobileNativeChatMessageActionsSheet({
   )
 
   return (
-    <BottomDrawer
-      visible={sheetVisible}
-      onClose={closeSheet}
-      onAfterClose={() => {
-        onClose()
-        if (rewindAfterClose.current) {
-          openRewind(message.id)
-        }
-      }}
-      dragContentToDismiss
-    >
-      <PushLevels level={selecting ? 'select' : 'menu'} depth={selecting ? 1 : 0}>
-        {selecting ? (
-          <MobileNativeChatSelectTextPage
-            text={text}
-            mine={isOwnUserMessage}
-            onBack={() => setSelecting(false)}
-            onQuote={
-              quote
-                ? (passage) => {
-                    quote(passage)
-                    closeSheet()
-                  }
-                : undefined
-            }
-          />
-        ) : (
-          menu
-        )}
-      </PushLevels>
-    </BottomDrawer>
+    <>
+      <BottomDrawer
+        visible={sheetVisible}
+        onClose={closeSheet}
+        onAfterClose={() => {
+          const next = afterCloseAction.current
+          afterCloseAction.current = null
+          if (next === 'bigBang') {
+            return setBigBanging(true)
+          }
+          onClose()
+          if (next === 'rewind') {
+            openRewind(message.id)
+          }
+        }}
+        dragContentToDismiss
+      >
+        <PushLevels level={selecting ? 'select' : 'menu'} depth={selecting ? 1 : 0}>
+          {selecting ? (
+            <MobileNativeChatSelectTextPage
+              text={text}
+              mine={isOwnUserMessage}
+              onBack={() => setSelecting(false)}
+              onQuote={
+                quote
+                  ? (passage) => {
+                      quote(passage)
+                      closeSheet()
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            menu
+          )}
+        </PushLevels>
+      </BottomDrawer>
+      {bigBanging ? <MobileBigBangModal visible text={text} onClose={onClose} /> : null}
+    </>
   )
 }

@@ -363,6 +363,7 @@ export function MobileNativeChatComposer({
                 roomMentions={roomMentions}
                 value={menu.display.text}
                 skillToken={menu.skillToken}
+                suggestionMenuOpen={suggestions.length > 0}
                 onChangeText={menu.onFieldChange}
                 onKeyboardSubmit={() => {
                   if (readOnly || menu.submit()) {

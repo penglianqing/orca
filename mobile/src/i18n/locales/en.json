@@ -4483,6 +4483,16 @@
       "waitingForYou": "Waiting for you",
       "retryWithAttemptNumber": "{{label}} (#{{attempt}})"
     },
+    "bigBang": {
+      "title": "Big Bang",
+      "action": "Big Bang",
+      "placeholder": "Tap or drag across words to select",
+      "selectAll": "Select All",
+      "clear": "Clear",
+      "copy": "Copy",
+      "copied": "Copied",
+      "selectedCount": "{{count}} selected"
+    },
     "message": {
       "copyMessage": "Copy message",
       "forkFromResponse": "Fork from this response",

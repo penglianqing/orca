@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
@@ -36,6 +36,8 @@ import { createCompatDrawingArm } from '../platform/drawing/compat-drawing-arm'
 import { resolveCompatDrawingConfig } from '../platform/drawing/compat-drawing-config'
 import { useCompatAnnotateHandler } from '../platform/drawing/use-compat-annotate-handler'
 import { useCompatVncBridge } from '../vnc/use-compat-vnc-bridge'
+import { resolveCompatIpadUxConfig } from '../bigbang/compat-ipad-ux-config'
+import { MobileBigBangModal } from '../bigbang/MobileBigBangModal'
 import { useNativeImageActions } from '../platform/image-actions/native-image-actions'
 import { processDeviceStore } from '../device-store/device-store'
 import { serveDeviceStoreVerb } from './native-capabilities/device-store-verb-server'
@@ -334,6 +336,8 @@ export function MobileWebShellScreen({
     initialParams: pageRoute.params,
     t
   })
+  const compatIpadUxConfig = useMemo(() => resolveCompatIpadUxConfig(t), [t])
+  const [compatBigBangText, setCompatBigBangText] = useState<string | null>(null)
 
   const bridge = useMobileWebShellBridge({
     hostId,
@@ -528,6 +532,12 @@ export function MobileWebShellScreen({
           onCompatVncEvent={(event) => {
             compatVnc.handleCompatVncEvent(event.nativeEvent)
           }}
+          compatIpadUxConfig={compatIpadUxConfig}
+          onCompatIpadUxEvent={(event) => {
+            if (event.nativeEvent.action === 'openBigBang' && event.nativeEvent.text.trim()) {
+              setCompatBigBangText(event.nativeEvent.text)
+            }
+          }}
           onExternalNavigation={(event) => {
             // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
             const target = cancelledShellNavigationTarget(event.nativeEvent.url)
@@ -550,6 +560,13 @@ export function MobileWebShellScreen({
           }}
         />
         {overlay ? null : compatVnc.overlay}
+        {overlay || !compatBigBangText ? null : (
+          <MobileBigBangModal
+            visible
+            text={compatBigBangText}
+            onClose={() => setCompatBigBangText(null)}
+          />
+        )}
       </View>
       {overlay ? null : <ShellPageCover label={openingLabel} visible={pageFrame === 'unpainted'} />}
       {/* A wide window's sidebar, when it is drawn here, has its own. */}

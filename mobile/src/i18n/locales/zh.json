@@ -524,6 +524,16 @@
       "historyItemTooLarge": "聊天的这一部分过大，无法显示",
       "historyRepaired": "此聊天的部分历史记录无法加载"
     },
+    "bigBang": {
+      "title": "大爆炸",
+      "action": "大爆炸",
+      "placeholder": "点击或滑动词语进行选择",
+      "selectAll": "全选",
+      "clear": "清空",
+      "copy": "复制",
+      "copied": "已复制",
+      "selectedCount": "已选 {{count}} 项"
+    },
     "message": {
       "copyMessage": "复制消息",
       "forkFromResponse": "从此回复创建分支",
