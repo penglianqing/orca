@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Plus, ListFilter } from 'lucide-react-native'
+import { ListFilter } from 'lucide-react-native'
 import { botHomeWorktreeId } from '../bots/core/host-bots-read'
 import {
   buildAgentDashboardFromWorktrees,
@@ -14,7 +14,6 @@ import { SidebarQuotaBar } from '../quota/SidebarQuotaBar'
 import { useCompactHostQuota } from '../quota/use-compact-host-quota'
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { useCalmConnectionState } from '../transport/connection/calm-connection-state'
 import type { HostScreenController } from './use-host-screen-controller'
 
 function workspaceOptionsAccessibilityLabel(t: Translate, count: number): string {
@@ -36,7 +35,7 @@ function workspaceOptionsAccessibilityLabel(t: Translate, count: number): string
       )
 }
 
-// The host list's bottom-left bar: Workspace options, compact Quota strip, Agent Dashboard button, and New workspace.
+// The host list's bottom-left bar: Workspace options, fixed-size weekly Quota pill, and Agent Dashboard button.
 export function HostBottomBar({
   controller,
   onCoveredHeightChange
@@ -59,8 +58,6 @@ export function HostBottomBar({
     lastConnectedAt,
     state
   } = controller
-  // As the header says it: a drop that heals in a few seconds moves nothing under the thumb.
-  const shownConnState = useCalmConnectionState(connState, lastConnectedAt, hostId)
   const quota = useCompactHostQuota({ hostId, client, connState, lastConnectedAt })
   const now = useNow(30_000)
   const [dashboardRefreshing, setDashboardRefreshing] = useState(false)
@@ -172,16 +169,6 @@ export function HostBottomBar({
         onPress: () => state.setShowWorkspaceOptions(true),
         badge: activeFilterCount
       }}
-      // Hidden until it can work, rather than shown greyed.
-      primary={
-        connState === 'connected' || shownConnState === 'connected'
-          ? {
-              icon: Plus,
-              accessibilityLabel: t('hostScreen.hostBottomBar.new', 'New'),
-              onPress: actions.openNewWorktreeModal
-            }
-          : undefined
-      }
       onCoveredHeightChange={onCoveredHeightChange}
     />
   )

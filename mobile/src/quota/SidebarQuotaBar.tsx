@@ -43,8 +43,8 @@ function headlineNumberTone(remainingPercent: number, colors: MobilePalette): st
 }
 
 /**
- * Desktop-aligned ultra-compact single-line bottom-left quota strip between Filter and Board/`+`:
- * - Collapsed: `[ProviderIcon] 71% 5h  [ProviderIcon] 79% 周` (no external refresh button so narrow iPad mini sidebars never clip).
+ * Desktop-aligned fixed-size single-line bottom-left quota strip flanked by Filter and Board buttons:
+ * - Collapsed: `[ProviderIcon] 74%  [ProviderIcon] 79%` (fixed 128x44px, weekly-first, no external refresh button, no trailing `+` button).
  * - Tap anywhere on strip: opens `SidebarQuotaDetailModal` with full providers, 5h/weekly/sub-model windows, reset countdowns, and manual refresh.
  */
 export function SidebarQuotaBar({
@@ -232,8 +232,8 @@ const stylesSheet = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
-    paddingHorizontal: 12,
+    gap: 8,
+    paddingHorizontal: 14,
     paddingTop: spacing.sm,
     backgroundColor: colors.bgBase,
     borderTopWidth: 0.5,

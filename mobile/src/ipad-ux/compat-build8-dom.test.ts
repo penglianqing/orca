@@ -326,16 +326,20 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
   it('P0-4: hides bottom-left search box, renders desktop-compact single-line quota strip, refreshes separately, and toggles full detail popover with backdrop/Esc close', () => {
     const { win, doc, posted, api } = createDomHarness(1024, 768)
     doc.body.innerHTML = `
+      <div id="bots-header"><button id="bots-add-btn" aria-label="New bot">+</button></div>
       <div id="bottom-row">
-        <button aria-label="Filter">F</button>
+        <button id="filter-btn" aria-label="Filter">F</button>
         <div id="search-pill"><input placeholder="搜索" /></div>
-        <button aria-label="New">+</button>
+        <button id="bottom-add-btn" aria-label="New">+</button>
+      </div>
+      <div id="composer" data-testid="native-chat-composer">
+        <button id="composer-add-btn" aria-label="Add attachment">+</button>
       </div>
     `
     const row = doc.getElementById('bottom-row')!
     row.getBoundingClientRect = () =>
       ({ width: 300, height: 52, left: 10, top: 700, right: 310, bottom: 752 }) as DOMRect
-    const filterBtn = row.querySelector('button[aria-label="Filter"]') as HTMLElement
+    const filterBtn = doc.getElementById('filter-btn') as HTMLElement
     filterBtn.getBoundingClientRect = () =>
       ({ width: 44, height: 44, left: 10, top: 704, right: 54, bottom: 748 }) as DOMRect
 
@@ -344,6 +348,15 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     const pill = doc.getElementById('search-pill')!
     expect(pill.style.display).toBe('none')
     expect(pill.getAttribute('data-orca-compat-hidden-search')).toBe('1')
+
+    // Build 11: ONLY the sidebar bottom-left trailing blue `+` button is non-destructively hidden;
+    // top Bots `+` and chat composer `+` remain untouched.
+    const bottomAddBtn = doc.getElementById('bottom-add-btn')!
+    expect(bottomAddBtn.style.display).toBe('none')
+    expect(bottomAddBtn.getAttribute('data-orca-compat-hidden-bottom-add')).toBe('1')
+    expect(doc.getElementById('bots-add-btn')!.style.display).toBe('')
+    expect(doc.getElementById('composer-add-btn')!.style.display).toBe('')
+    expect(filterBtn.style.display).toBe('')
 
     const quotaBar = doc.getElementById('orca-compat-quota-bar')!
     expect(quotaBar).not.toBeNull()

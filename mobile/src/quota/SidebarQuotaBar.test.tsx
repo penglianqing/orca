@@ -144,12 +144,17 @@ describe('SidebarQuotaBar + SidebarQuotaDetailModal (Build 9)', () => {
       renderer.root.findAll((node) => typeof node.type === 'string' && node.props.testID === id)
         .length === 1
 
-    // Collapsed bar shows only first 2 providers (AGY + Codex), no external refresh button, no window tag text
+    // Collapsed bar shows only first 2 providers (AGY + Codex), no external refresh button, no window tag text, and no trailing New/+ button when omitted
     expect(hasTestId('sidebar-quota-provider:antigravity')).toBe(true)
     expect(hasTestId('sidebar-quota-provider:codex')).toBe(true)
     expect(hasTestId('sidebar-quota-provider:claude')).toBe(false)
     expect(hasTestId('sidebar-quota-refresh-button')).toBe(false)
     expect(hasTestId('sidebar-quota-detail-modal')).toBe(false)
+    expect(
+      renderer.root.findAll(
+        (node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'New'
+      )
+    ).toHaveLength(0)
     const collapsedTexts = renderer.root
       .findAll((node) => node.type === 'Text')
       .map((node) => String(node.props.children ?? ''))

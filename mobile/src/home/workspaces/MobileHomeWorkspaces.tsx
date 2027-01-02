@@ -1,4 +1,4 @@
-import { FolderGit2, Plus, ListFilter } from 'lucide-react-native'
+import { FolderGit2, ListFilter } from 'lucide-react-native'
 import { useCallback, useMemo, useState, type ReactElement } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { View, type RefreshControlProps, type StyleProp, type ViewStyle } from 'react-native'
@@ -449,16 +449,6 @@ export function MobileHomeWorkspaces(props: {
             onPress: () => setOptionsOpen(true),
             badge: filterCount
           }}
-          primary={
-            hosts.length > 0
-              ? {
-                  icon: Plus,
-                  accessibilityLabel: t('home.bottomBar.new', 'New'),
-                  onPress: () => props.onNewWorkspace?.(),
-                  disabled: !props.onNewWorkspace
-                }
-              : undefined
-          }
           onCoveredHeightChange={props.onCoveredHeightChange}
         />
       ) : null}

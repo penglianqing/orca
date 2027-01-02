@@ -1649,7 +1649,28 @@ enum MobileWebShellBuild8Compat {
       if (btn.parentElement !== bar.parentElement || bar.nextSibling !== btn) {
         bar.parentElement.insertBefore(btn, bar.nextSibling);
       }
+      hideBottomBarAddButton(bar.parentElement, btn);
       renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, false);
+    }
+
+    function hideBottomBarAddButton(row, boardBtn) {
+      if (!row || !boardBtn) return;
+      var tail = boardBtn.nextElementSibling;
+      while (tail) {
+        if (
+          tail.nodeType === 1 &&
+          tail.getAttribute('data-orca-compat-quota') !== '1' &&
+          tail.getAttribute('data-orca-compat-hidden-search') !== '1'
+        ) {
+          if (tail.getAttribute('data-orca-compat-hidden-bottom-add') !== '1') {
+            tail.setAttribute('data-orca-compat-hidden-bottom-add', '1');
+          }
+          if (tail.style.display !== 'none') {
+            tail.style.display = 'none';
+          }
+        }
+        tail = tail.nextElementSibling;
+      }
     }
 
     function syncSidebarQuotaBar() {
@@ -1660,6 +1681,11 @@ enum MobileWebShellBuild8Compat {
       if (existingBar && existingBar.isConnected && hiddenPill && hiddenPill.isConnected) {
         var hExisting = measureBottomControlHeight(existingBar.parentElement);
         existingBar.style.height = hExisting + 'px';
+        if (existingBar.parentElement) {
+          existingBar.parentElement.style.alignItems = 'center';
+          existingBar.parentElement.style.justifyContent = 'space-between';
+          existingBar.parentElement.style.gap = '8px';
+        }
         renderQuotaBarContent(existingBar, summary);
         syncDashboardButton(existingBar, hExisting);
         return;
@@ -1687,7 +1713,7 @@ enum MobileWebShellBuild8Compat {
       if (found.pill.parentElement) {
         found.pill.parentElement.style.alignItems = 'center';
         found.pill.parentElement.style.justifyContent = 'space-between';
-        found.pill.parentElement.style.gap = '6px';
+        found.pill.parentElement.style.gap = '8px';
       }
       renderQuotaBarContent(bar, summary);
       found.pill.parentElement.insertBefore(bar, found.pill.nextSibling);
