@@ -3,6 +3,7 @@ import type { AgentDashboardSummary } from '../dashboard/agent-dashboard-model'
 import type { WorkspaceBoardSummary } from '../dashboard/workspace-board-model'
 import type { Translate } from '../i18n/mobile-i18n'
 import type { CompactQuotaSummary } from '../quota/compact-host-quota'
+import type { CompatSessionModelCatalog } from './compat-model-options'
 
 export type CompatContextSummary = {
   readonly sessionId: string
@@ -15,6 +16,8 @@ export type CompatContextSummary = {
   readonly modelLabel?: string | null
   /** True when the session supports opening the model/options picker from this line. */
   readonly canSwitchModel?: boolean
+  /** Live model & effort catalog from `agentSession.options` for zero-keyboard-flash switching. */
+  readonly modelCatalog?: CompatSessionModelCatalog | null
 }
 
 export type CompatBuild8Config = {
@@ -57,6 +60,9 @@ export type CompatBuild8Config = {
   readonly compactLabel: string
   readonly compactingLabel: string
   readonly switchModelLabel: string
+  readonly modelSectionLabel: string
+  readonly effortSectionLabel: string
+  readonly doneLabel: string
 }
 
 export function resolveCompatBuild8Config(args: {
@@ -121,6 +127,9 @@ export function resolveCompatBuild8Config(args: {
     contextTitleLabel: t('chat.contextUsage.title', 'Context'),
     compactLabel: t('chat.contextUsage.compact', 'Compact'),
     compactingLabel: t('chat.contextUsage.compacting', 'Compacting…'),
-    switchModelLabel: t('chat.contextUsage.switchModel', 'Switch model')
+    switchModelLabel: t('chat.contextUsage.switchModel', 'Switch model'),
+    modelSectionLabel: t('chat.sessionOptions.model', 'Model'),
+    effortSectionLabel: t('chat.sessionOptions.reasoningEffort', 'Reasoning effort'),
+    doneLabel: t('common.done', 'Done')
   }
 }

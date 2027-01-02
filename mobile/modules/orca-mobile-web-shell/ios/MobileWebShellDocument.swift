@@ -636,6 +636,24 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
         "action": "requestCompact",
         "sessionId": sessionId,
       ])
+    case "refreshModelOptions":
+      let sessionId = (dict["sessionId"] as? String) ?? ""
+      sink?.documentCompatBuild8Event([
+        "action": "refreshModelOptions",
+        "sessionId": sessionId,
+      ])
+    case "setSessionOption":
+      let sessionId = (dict["sessionId"] as? String) ?? ""
+      let key = (dict["key"] as? String) ?? ""
+      let value = (dict["value"] as? String) ?? ""
+      if !sessionId.isEmpty && (key == "model" || key == "effort") && !value.isEmpty {
+        sink?.documentCompatBuild8Event([
+          "action": "setSessionOption",
+          "sessionId": sessionId,
+          "key": key,
+          "value": value,
+        ])
+      }
     case "shortcut":
       if let shortcut = dict["shortcut"] as? String, !shortcut.isEmpty {
         sink?.documentCompatBuild8Event([

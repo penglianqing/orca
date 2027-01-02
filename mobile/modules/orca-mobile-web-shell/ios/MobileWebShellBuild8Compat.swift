@@ -687,8 +687,9 @@ enum MobileWebShellBuild8Compat {
         strip.style.display = 'flex';
         strip.style.alignItems = 'center';
         strip.style.justifyContent = 'center';
-        strip.style.gap = '7px';
-        strip.style.padding = '0 2px 0 6px';
+        strip.style.gap = '8px';
+        strip.style.padding = '0';
+        strip.style.width = '100%';
         strip.style.cursor = 'pointer';
         strip.style.overflow = 'hidden';
         strip.addEventListener('click', function (ev) {
@@ -700,7 +701,7 @@ enum MobileWebShellBuild8Compat {
 
         if (visible.length === 0) {
           var emptySpan = document.createElement('span');
-          emptySpan.style.fontSize = '12px';
+          emptySpan.style.fontSize = '12.5px';
           emptySpan.style.fontWeight = '500';
           emptySpan.style.opacity = '0.68';
           emptySpan.style.whiteSpace = 'nowrap';
@@ -711,65 +712,35 @@ enum MobileWebShellBuild8Compat {
             var p = visible[i];
             var hl = p.headline || (Array.isArray(p.windows) && p.windows[0]) || null;
             var pct = hl && typeof hl.remainingPercent === 'number' ? hl.remainingPercent : 0;
-            var tag = hl && hl.windowTag ? String(hl.windowTag) : (hl && hl.label ? String(hl.label) : '');
             var pctColor = headlineToneColor(pct, dark);
 
             var chip = document.createElement('span');
             chip.setAttribute('data-orca-quota-provider', String(p.id || ''));
             chip.style.display = 'inline-flex';
             chip.style.alignItems = 'center';
-            chip.style.gap = '3px';
+            chip.style.gap = '3.5px';
             chip.style.flexShrink = '0';
             chip.style.whiteSpace = 'nowrap';
-            chip.appendChild(makeProviderSvg(p.id, 13, dark));
+            chip.appendChild(makeProviderSvg(p.id, 16, dark));
 
             var metric = document.createElement('span');
             metric.style.fontVariantNumeric = 'tabular-nums';
-            metric.style.fontSize = '12px';
+            metric.style.fontSize = '13.5px';
             metric.style.fontWeight = '600';
+            metric.style.lineHeight = '1';
             metric.style.color = pctColor;
             metric.textContent = String(pct);
             var unit = document.createElement('span');
-            unit.style.fontSize = '10.5px';
-            unit.style.opacity = '0.72';
+            unit.style.fontSize = '12px';
+            unit.style.fontWeight = '500';
+            unit.style.opacity = '0.78';
             unit.textContent = '%';
             metric.appendChild(unit);
-            if (tag) {
-              var tagEl = document.createElement('span');
-              tagEl.style.fontSize = '11.5px';
-              tagEl.style.fontWeight = '500';
-              tagEl.style.color = dark ? '#8e8e93' : '#636366';
-              tagEl.textContent = ' ' + tag;
-              metric.appendChild(tagEl);
-            }
             chip.appendChild(metric);
             strip.appendChild(chip);
           }
         }
         bar.appendChild(strip);
-
-        var refreshBtn = document.createElement('button');
-        refreshBtn.type = 'button';
-        refreshBtn.id = 'orca-compat-quota-refresh-btn';
-        refreshBtn.setAttribute('aria-label', (activeConfig && activeConfig.quotaRefreshLabel) || '刷新配额');
-        refreshBtn.style.width = '24px';
-        refreshBtn.style.height = '24px';
-        refreshBtn.style.flexShrink = '0';
-        refreshBtn.style.border = 'none';
-        refreshBtn.style.borderRadius = '999px';
-        refreshBtn.style.background = 'transparent';
-        refreshBtn.style.display = 'inline-flex';
-        refreshBtn.style.alignItems = 'center';
-        refreshBtn.style.justifyContent = 'center';
-        refreshBtn.style.cursor = 'pointer';
-        refreshBtn.appendChild(makeRefreshSvg(12.5, dark ? '#8e8e93' : '#636366'));
-        refreshBtn.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          triggerRefreshSpin(refreshBtn);
-          postEvent({ action: 'refreshQuota' });
-        });
-        bar.appendChild(refreshBtn);
       }
       renderQuotaPopover(lastQuotaSummary);
     }
@@ -1588,8 +1559,25 @@ enum MobileWebShellBuild8Compat {
       }
     }
 
-    function syncDashboardButton(bar) {
+    function measureBottomControlHeight(row) {
+      if (!row || !row.children) return 44;
+      for (var i = 0; i < row.children.length; i++) {
+        var child = row.children[i];
+        if (!child || child.nodeType !== 1) continue;
+        if (child.getAttribute('data-orca-compat-quota') === '1') continue;
+        if (child.getAttribute('data-orca-compat-hidden-search') === '1') continue;
+        if (child.style && child.style.display === 'none') continue;
+        var rect = child.getBoundingClientRect ? child.getBoundingClientRect() : null;
+        if (rect && rect.height >= 34 && rect.height <= 56) {
+          return Math.round(rect.height);
+        }
+      }
+      return 44;
+    }
+
+    function syncDashboardButton(bar, controlHeight) {
       if (!bar || !bar.parentElement) return;
+      var h = controlHeight || measureBottomControlHeight(bar.parentElement);
       var dark = isDarkTheme();
       var summary = parseJsonSafe(activeConfig && activeConfig.dashboardJson, {
         totalCount: 0,
@@ -1612,15 +1600,14 @@ enum MobileWebShellBuild8Compat {
         btn.id = 'orca-compat-dashboard-btn';
         btn.setAttribute('data-orca-compat-quota', '1');
         btn.style.position = 'relative';
-        btn.style.width = '36px';
-        btn.style.height = '36px';
         btn.style.flexShrink = '0';
-        btn.style.borderRadius = '999px';
+        btn.style.borderRadius = '9999px';
         btn.style.display = 'inline-flex';
         btn.style.alignItems = 'center';
         btn.style.justifyContent = 'center';
         btn.style.cursor = 'pointer';
         btn.style.boxSizing = 'border-box';
+        btn.style.padding = '0';
         btn.addEventListener('click', function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
@@ -1632,23 +1619,25 @@ enum MobileWebShellBuild8Compat {
           renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, true);
         });
       }
+      btn.style.width = h + 'px';
+      btn.style.height = h + 'px';
       btn.setAttribute('aria-label', (activeConfig && activeConfig.dashboardOpenLabel) || '看板（智能体 / 工作区板）');
       btn.style.background = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.045)';
       btn.style.border = dark ? '1px solid rgba(255,255,255,0.10)' : '1px solid rgba(0,0,0,0.09)';
 
       var indicator = summary && summary.indicator ? String(summary.indicator) : 'none';
-      var btnSig = indicator + '|' + (dark ? 'd' : 'l');
+      var btnSig = indicator + '|' + (dark ? 'd' : 'l') + '|' + h;
       if (btn.getAttribute('data-dash-sig') !== btnSig) {
         btn.setAttribute('data-dash-sig', btnSig);
         btn.textContent = '';
-        btn.appendChild(makeKanbanSvg(16, dark ? '#f2f2f7' : '#1c1c1e'));
+        btn.appendChild(makeKanbanSvg(19, dark ? '#f2f2f7' : '#1c1c1e'));
         if (indicator !== 'none') {
           var dot = document.createElement('span');
           dot.id = 'orca-compat-dashboard-dot';
           dot.setAttribute('data-indicator', indicator);
           dot.style.position = 'absolute';
-          dot.style.top = '4px';
-          dot.style.right = '4px';
+          dot.style.top = '6px';
+          dot.style.right = '6px';
           dot.style.width = '7px';
           dot.style.height = '7px';
           dot.style.borderRadius = '999px';
@@ -1669,8 +1658,10 @@ enum MobileWebShellBuild8Compat {
       var existingBar = document.getElementById('orca-compat-quota-bar');
       var hiddenPill = document.querySelector('[data-orca-compat-hidden-search="1"]');
       if (existingBar && existingBar.isConnected && hiddenPill && hiddenPill.isConnected) {
+        var hExisting = measureBottomControlHeight(existingBar.parentElement);
+        existingBar.style.height = hExisting + 'px';
         renderQuotaBarContent(existingBar, summary);
-        syncDashboardButton(existingBar);
+        syncDashboardButton(existingBar, hExisting);
         return;
       }
 
@@ -1679,22 +1670,28 @@ enum MobileWebShellBuild8Compat {
       found.pill.setAttribute('data-orca-compat-hidden-search', '1');
       found.pill.style.display = 'none';
 
+      var controlHeight = measureBottomControlHeight(found.pill.parentElement);
       var bar = existingBar || document.createElement('div');
       bar.id = 'orca-compat-quota-bar';
       bar.setAttribute('data-orca-compat-quota', '1');
-      bar.style.flex = '1 1 auto';
-      bar.style.minWidth = '0';
-      bar.style.height = '36px';
-      bar.style.borderRadius = '999px';
-      bar.style.padding = '0 3px 0 4px';
+      bar.style.flex = '0 0 auto';
+      bar.style.width = '128px';
+      bar.style.height = controlHeight + 'px';
+      bar.style.borderRadius = '9999px';
+      bar.style.padding = '0 8px';
       bar.style.display = 'flex';
       bar.style.alignItems = 'center';
-      bar.style.gap = '2px';
+      bar.style.justifyContent = 'center';
       bar.style.overflow = 'hidden';
       bar.style.boxSizing = 'border-box';
+      if (found.pill.parentElement) {
+        found.pill.parentElement.style.alignItems = 'center';
+        found.pill.parentElement.style.justifyContent = 'space-between';
+        found.pill.parentElement.style.gap = '6px';
+      }
       renderQuotaBarContent(bar, summary);
       found.pill.parentElement.insertBefore(bar, found.pill.nextSibling);
-      syncDashboardButton(bar);
+      syncDashboardButton(bar, controlHeight);
     }
 
     // -------------------------------------------------------------------------
@@ -1782,21 +1779,281 @@ enum MobileWebShellBuild8Compat {
       return cleaned ? norm(cleaned) : null;
     }
 
-    function openStockModelPicker(composer) {
+    // Build 10 Fix 2: Zero-keyboard-flash Model & Reasoning Effort Picker Sheet
+    var modelModalOpen = false;
+    var lastContextPayload = null;
+    var pendingModelSessionId = '';
+
+    function closeModelModal() {
+      if (!modelModalOpen) return false;
+      modelModalOpen = false;
+      var bd = document.getElementById('orca-compat-model-backdrop');
+      if (bd && bd.parentElement) bd.parentElement.removeChild(bd);
+      var modal = document.getElementById('orca-compat-model-modal');
+      if (modal && modal.parentElement) modal.parentElement.removeChild(modal);
+      return true;
+    }
+
+    function blurActiveEditorIfFocused() {
+      try {
+        var ae = document.activeElement;
+        if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.getAttribute('contenteditable') === 'true')) {
+          if (typeof ae.blur === 'function') ae.blur();
+        }
+      } catch (_) {}
+    }
+
+    function renderModelPickerModal(ctx, forceRedraw) {
+      if (!modelModalOpen) {
+        var oldBd = document.getElementById('orca-compat-model-backdrop');
+        if (oldBd && oldBd.parentElement) oldBd.parentElement.removeChild(oldBd);
+        var oldM = document.getElementById('orca-compat-model-modal');
+        if (oldM && oldM.parentElement) oldM.parentElement.removeChild(oldM);
+        return;
+      }
+      var dark = isDarkTheme();
+      var bd = document.getElementById('orca-compat-model-backdrop');
+      if (!bd) {
+        bd = document.createElement('div');
+        bd.id = 'orca-compat-model-backdrop';
+        bd.style.position = 'fixed';
+        bd.style.inset = '0';
+        bd.style.zIndex = '2147483004';
+        bd.style.background = 'rgba(0,0,0,0.34)';
+        bd.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeModelModal();
+        });
+        document.body.appendChild(bd);
+      }
+
+      var modal = document.getElementById('orca-compat-model-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'orca-compat-model-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.style.position = 'fixed';
+        modal.style.left = '50%';
+        modal.style.bottom = '18px';
+        modal.style.transform = 'translateX(-50%)';
+        modal.style.width = 'min(420px, calc(100vw - 28px))';
+        modal.style.maxHeight = 'min(68vh, 520px)';
+        modal.style.zIndex = '2147483005';
+        modal.style.borderRadius = '18px';
+        modal.style.display = 'flex';
+        modal.style.flexDirection = 'column';
+        modal.style.overflow = 'hidden';
+        modal.style.boxShadow = '0 14px 38px rgba(0,0,0,0.32)';
+        modal.style.boxSizing = 'border-box';
+        document.body.appendChild(modal);
+      }
+      modal.style.background = dark ? '#1c1c1e' : '#ffffff';
+      modal.style.border = dark ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(0,0,0,0.10)';
+      modal.style.color = dark ? '#f2f2f7' : '#1c1c1e';
+
+      var catalog = ctx && ctx.modelCatalog ? ctx.modelCatalog : null;
+      var sessionId = (ctx && ctx.sessionId) ? String(ctx.sessionId) : pendingModelSessionId;
+      var sig = JSON.stringify(catalog) + '|' + sessionId + '|' + (dark ? 'd' : 'l');
+      if (!forceRedraw && modal.getAttribute('data-model-sig') === sig) return;
+      modal.setAttribute('data-model-sig', sig);
+      modal.textContent = '';
+
+      var header = document.createElement('div');
+      header.style.display = 'flex';
+      header.style.alignItems = 'center';
+      header.style.justifyContent = 'space-between';
+      header.style.padding = '12px 16px';
+      header.style.borderBottom = dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)';
+
+      var title = document.createElement('span');
+      title.style.fontSize = '15px';
+      title.style.fontWeight = '600';
+      title.textContent = (catalog && catalog.agentLabel) || (activeConfig && activeConfig.switchModelLabel) || '切换模型';
+      header.appendChild(title);
+
+      var doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.id = 'orca-compat-model-close';
+      doneBtn.style.border = 'none';
+      doneBtn.style.background = 'transparent';
+      doneBtn.style.color = dark ? '#409cff' : '#007aff';
+      doneBtn.style.fontSize = '14px';
+      doneBtn.style.fontWeight = '600';
+      doneBtn.style.cursor = 'pointer';
+      doneBtn.style.padding = '2px 4px';
+      doneBtn.textContent = (activeConfig && activeConfig.doneLabel) || '完成';
+      doneBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeModelModal();
+      });
+      header.appendChild(doneBtn);
+      modal.appendChild(header);
+
+      var body = document.createElement('div');
+      body.style.overflowY = 'auto';
+      body.style.padding = '12px 14px 14px 14px';
+      body.style.display = 'flex';
+      body.style.flexDirection = 'column';
+      body.style.gap = '14px';
+
+      var models = (catalog && Array.isArray(catalog.models)) ? catalog.models : [];
+      if (models.length === 0) {
+        var loading = document.createElement('div');
+        loading.style.fontSize = '13px';
+        loading.style.opacity = '0.68';
+        loading.style.textAlign = 'center';
+        loading.style.padding = '18px 0';
+        loading.textContent = (ctx && ctx.modelLabel) ? String(ctx.modelLabel) : ((activeConfig && activeConfig.switchModelLabel) || '加载模型中…');
+        body.appendChild(loading);
+      } else {
+        var curModelId = String(catalog.currentModelId || '');
+        var curEffortId = String(catalog.currentEffortId || '');
+        var activeModel = null;
+
+        var mSec = document.createElement('div');
+        mSec.style.display = 'flex';
+        mSec.style.flexDirection = 'column';
+        mSec.style.gap = '6px';
+        var mLbl = document.createElement('div');
+        mLbl.style.fontSize = '11.5px';
+        mLbl.style.fontWeight = '600';
+        mLbl.style.opacity = '0.6';
+        mLbl.style.paddingLeft = '4px';
+        mLbl.textContent = (activeConfig && activeConfig.modelSectionLabel) || '模型';
+        mSec.appendChild(mLbl);
+
+        var mList = document.createElement('div');
+        mList.style.borderRadius = '12px';
+        mList.style.overflow = 'hidden';
+        mList.style.background = dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.035)';
+        mList.style.border = dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.07)';
+
+        for (var i = 0; i < models.length; i++) {
+          (function (m, idx) {
+            var isCur = m.id === curModelId;
+            if (isCur) activeModel = m;
+            var row = document.createElement('button');
+            row.type = 'button';
+            row.setAttribute('data-orca-model-choice', String(m.id));
+            row.style.width = '100%';
+            row.style.display = 'flex';
+            row.style.alignItems = 'center';
+            row.style.justifyContent = 'space-between';
+            row.style.gap = '8px';
+            row.style.padding = '10px 12px';
+            row.style.border = 'none';
+            if (idx > 0) {
+              row.style.borderTop = dark ? '1px solid rgba(255,255,255,0.07)' : '1px solid rgba(0,0,0,0.07)';
+            }
+            row.style.background = isCur ? (dark ? 'rgba(10,132,255,0.16)' : 'rgba(0,122,255,0.10)') : 'transparent';
+            row.style.color = 'inherit';
+            row.style.fontSize = '13.5px';
+            row.style.fontWeight = isCur ? '600' : '500';
+            row.style.textAlign = 'left';
+            row.style.cursor = 'pointer';
+
+            var nameSpan = document.createElement('span');
+            nameSpan.textContent = String(m.label || m.id);
+            row.appendChild(nameSpan);
+
+            if (isCur) {
+              var ck = document.createElement('span');
+              ck.style.color = dark ? '#409cff' : '#007aff';
+              ck.style.fontWeight = '700';
+              ck.textContent = '✓';
+              row.appendChild(ck);
+            }
+
+            row.addEventListener('click', function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (!isCur && sessionId) {
+                catalog.currentModelId = m.id;
+                renderModelPickerModal(ctx, true);
+                postEvent({ action: 'setSessionOption', sessionId: sessionId, key: 'model', value: String(m.id) });
+              }
+            });
+            mList.appendChild(row);
+          })(models[i], i);
+        }
+        mSec.appendChild(mList);
+        body.appendChild(mSec);
+
+        var efforts = (activeModel && Array.isArray(activeModel.efforts)) ? activeModel.efforts : [];
+        if (efforts.length > 0) {
+          var eSec = document.createElement('div');
+          eSec.style.display = 'flex';
+          eSec.style.flexDirection = 'column';
+          eSec.style.gap = '6px';
+          var eLbl = document.createElement('div');
+          eLbl.style.fontSize = '11.5px';
+          eLbl.style.fontWeight = '600';
+          eLbl.style.opacity = '0.6';
+          eLbl.style.paddingLeft = '4px';
+          eLbl.textContent = (activeConfig && activeConfig.effortSectionLabel) || '推理强度';
+          eSec.appendChild(eLbl);
+
+          var eRow = document.createElement('div');
+          eRow.style.display = 'flex';
+          eRow.style.flexWrap = 'wrap';
+          eRow.style.gap = '6px';
+          for (var j = 0; j < efforts.length; j++) {
+            (function (ef) {
+              var isCurEf = curEffortId && ef.id.toLowerCase() === curEffortId.toLowerCase();
+              var chip = document.createElement('button');
+              chip.type = 'button';
+              chip.setAttribute('data-orca-effort-choice', String(ef.id));
+              chip.style.padding = '7px 12px';
+              chip.style.borderRadius = '999px';
+              chip.style.fontSize = '12.5px';
+              chip.style.fontWeight = isCurEf ? '600' : '500';
+              chip.style.cursor = 'pointer';
+              chip.style.color = isCurEf ? (dark ? '#409cff' : '#007aff') : 'inherit';
+              chip.style.background = isCurEf ? (dark ? 'rgba(10,132,255,0.18)' : 'rgba(0,122,255,0.12)') : (dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.045)');
+              chip.style.border = isCurEf ? '1px solid #0a84ff' : (dark ? '1px solid rgba(255,255,255,0.10)' : '1px solid rgba(0,0,0,0.09)');
+              chip.textContent = String(ef.label || ef.id);
+              chip.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (!isCurEf && sessionId) {
+                  catalog.currentEffortId = ef.id;
+                  renderModelPickerModal(ctx, true);
+                  postEvent({ action: 'setSessionOption', sessionId: sessionId, key: 'effort', value: String(ef.id) });
+                }
+              });
+              eRow.appendChild(chip);
+            })(efforts[j]);
+          }
+          eSec.appendChild(eRow);
+          body.appendChild(eSec);
+        }
+      }
+      modal.appendChild(body);
+    }
+
+    function openZeroFocusModelPicker(composer, ctx, sessionId) {
+      // Never touch or focus `<textarea>`: if user already had a keyboard up, smoothly blur it first.
+      blurActiveEditorIfFocused();
+      closeQuotaPopover();
+      closeDashboardModal();
+      var hasCatalog = Boolean(ctx && ctx.modelCatalog && Array.isArray(ctx.modelCatalog.models) && ctx.modelCatalog.models.length > 0);
+      if (hasCatalog || sessionId) {
+        pendingModelSessionId = sessionId || '';
+        modelModalOpen = true;
+        renderModelPickerModal(ctx || lastContextPayload, true);
+        if (sessionId) {
+          postEvent({ action: 'refreshModelOptions', sessionId: sessionId });
+        }
+        return;
+      }
+      // Legacy fallback ONLY when stock model picker button is already visibly mounted (zero textarea focus!).
       var btn = findStockModelPickerButton(composer);
       if (btn && isVisibleElement(btn)) {
         btn.click();
-        return;
       }
-      // If composer is collapsed so the model pill is hidden, focus composer first so it expands, then click.
-      focusChatComposer();
-      setTimeout(function () {
-        var c = document.querySelector('[data-testid="native-chat-composer"]') || composer;
-        var target = findStockModelPickerButton(c);
-        if (target) {
-          target.click();
-        }
-      }, 140);
     }
 
     function syncContextUsageBar() {
@@ -1810,12 +2067,15 @@ enum MobileWebShellBuild8Compat {
       }
 
       var ctx = parseJsonSafe(activeConfig.contextJson, null);
+      lastContextPayload = ctx;
       var pct = ctx && typeof ctx.percentage === 'number' ? ctx.percentage : readDomFallbackContextPercent();
       var canCompact = Boolean(ctx && ctx.canCompact === true) || (pct !== null && (!ctx || ctx.canCompact !== false));
       var modelLabel = (ctx && typeof ctx.modelLabel === 'string' && ctx.modelLabel.trim())
         ? ctx.modelLabel.trim()
         : readDomFallbackModelLabel(composer);
-      var canSwitchModel = Boolean((ctx && ctx.canSwitchModel === true) || findStockModelPickerButton(composer));
+      var hasModelCatalog = Boolean(ctx && ctx.modelCatalog && Array.isArray(ctx.modelCatalog.models) && ctx.modelCatalog.models.length > 0);
+      var canSwitchModel = Boolean((ctx && ctx.canSwitchModel === true) || hasModelCatalog || findStockModelPickerButton(composer));
+      renderModelPickerModal(ctx, false);
       if ((pct === null || pct === undefined) && !canCompact && !modelLabel) {
         if (existing && existing.parentElement) {
           existing.parentElement.removeChild(existing);
@@ -1902,12 +2162,24 @@ enum MobileWebShellBuild8Compat {
             modelEl.setAttribute('aria-label', ((activeConfig && activeConfig.switchModelLabel) || '切换模型') + ': ' + modelLabel);
             modelEl.style.border = 'none';
             modelEl.style.background = 'transparent';
-            modelEl.style.padding = '0';
+            modelEl.style.padding = '4px 2px';
             modelEl.style.cursor = 'pointer';
+            // Keep touchstart non-prevented so iOS WKWebView still synthesizes `click`, while stopping
+            // propagation so touch/pointer events never reach any parent composer focus backdrop.
+            var stopBubbleOnly = function (ev) {
+              ev.stopPropagation();
+            };
+            var absorbMouseFocus = function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+            };
+            modelEl.addEventListener('touchstart', stopBubbleOnly);
+            modelEl.addEventListener('pointerdown', stopBubbleOnly);
+            modelEl.addEventListener('mousedown', absorbMouseFocus);
             modelEl.addEventListener('click', function (ev) {
               ev.preventDefault();
               ev.stopPropagation();
-              openStockModelPicker(composer);
+              openZeroFocusModelPicker(composer, lastContextPayload, sessionId);
             });
           }
           modelEl.style.display = 'inline-flex';
@@ -2001,6 +2273,9 @@ enum MobileWebShellBuild8Compat {
     }
 
     function dismissOpenOverlayAndRefocus() {
+      if (closeModelModal()) {
+        return true;
+      }
       if (closeDashboardModal()) {
         setTimeout(focusChatComposer, 60);
         return true;

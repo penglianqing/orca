@@ -154,6 +154,13 @@ function isScopedWindow(limits: ProviderRateLimits, window: RateLimitWindow): bo
   )
 }
 
+function isWeeklyWindow(window: RateLimitWindow, key: string): boolean {
+  if (typeof window.windowMinutes === 'number' && Number.isFinite(window.windowMinutes)) {
+    return window.windowMinutes >= 6 * 24 * 60 && window.windowMinutes <= 8 * 24 * 60
+  }
+  return /week|7d|7天/i.test(key)
+}
+
 function extractProviderQuota(
   providerId: string,
   limits: ProviderRateLimits | null,
@@ -164,7 +171,7 @@ function extractProviderQuota(
     return null
   }
   const rows = resolveUsageWindowRows(limits, t, { showEmptyWindows: false })
-  const windows: CompactQuotaWindow[] = []
+  const windows: (CompactQuotaWindow & { readonly isWeekly: boolean })[] = []
   for (const row of rows) {
     if (!row.window) {
       continue
@@ -181,15 +188,26 @@ function extractProviderQuota(
       usedPercent,
       resetLabel: formatCompactResetCountdown(row.window.resetsAt, now),
       windowTag,
-      isPrimary
+      isPrimary,
+      isWeekly: isWeeklyWindow(row.window, row.key)
     })
   }
   if (windows.length === 0) {
     return null
   }
-  // Align with desktop `getUsageHeadlineSection`: pick the tightest (most consumed) primary window.
+  // Build 10: Collapsed bottom-left pill always prefers each provider's tightest primary weekly
+  // (7d) window; falls back to primary non-weekly (e.g. 5h) only when no weekly window exists.
   const primaryPool = windows.filter((w) => w.isPrimary)
-  const candidates = primaryPool.length > 0 ? primaryPool : windows
+  const primaryWeekly = primaryPool.filter((w) => w.isWeekly)
+  const anyWeekly = windows.filter((w) => w.isWeekly)
+  const candidates =
+    primaryWeekly.length > 0
+      ? primaryWeekly
+      : primaryPool.length > 0
+        ? primaryPool
+        : anyWeekly.length > 0
+          ? anyWeekly
+          : windows
   const tightest = candidates.reduce((best, candidate) =>
     candidate.usedPercent > best.usedPercent ? candidate : best
   )

@@ -16,6 +16,7 @@ import {
   type TappedSessionTab
 } from './build8-context-tap'
 import type { CompatContextSummary } from './compat-build8-config'
+import type { CompatSessionModelCatalog } from './compat-model-options'
 
 export type CompatBuild8BridgeEvent =
   | { readonly action: 'sidebarRowClick'; readonly kind: 'main' | 'child'; readonly label?: string }
@@ -34,6 +35,13 @@ export type CompatBuild8BridgeEvent =
       readonly workspaceStatus: string
     }
   | { readonly action: 'requestCompact'; readonly sessionId?: string }
+  | { readonly action: 'refreshModelOptions'; readonly sessionId?: string }
+  | {
+      readonly action: 'setSessionOption'
+      readonly sessionId: string
+      readonly key: 'model' | 'effort'
+      readonly value: string
+    }
   | { readonly action: 'shortcut'; readonly shortcut: string; readonly handledInDom?: boolean }
 
 export function routeCompatBuild8Event(
@@ -49,6 +57,8 @@ export function routeCompatBuild8Event(
     ) => void
     readonly onSetWorkspaceStatus: (worktreeId: string, workspaceStatus: string) => void
     readonly onRequestCompact: (sessionId?: string) => void
+    readonly onRefreshModelOptions: (sessionId?: string) => void
+    readonly onSetSessionOption: (sessionId: string, key: 'model' | 'effort', value: string) => void
     readonly onEscapeDismissBigBang: () => boolean
     readonly onFocusComposer: () => void
     readonly onCycleTab: (delta: 1 | -1) => void
@@ -80,6 +90,12 @@ export function routeCompatBuild8Event(
     case 'requestCompact':
       handlers.onRequestCompact(event.sessionId)
       return
+    case 'refreshModelOptions':
+      handlers.onRefreshModelOptions(event.sessionId)
+      return
+    case 'setSessionOption':
+      handlers.onSetSessionOption(event.sessionId, event.key, event.value)
+      return
     case 'shortcut':
       if (event.shortcut === 'escape') {
         if (handlers.onEscapeDismissBigBang()) {
@@ -108,8 +124,17 @@ export function mergeCompatContextSummary(args: {
   readonly compactingState: boolean | null
   readonly compactSupported: boolean | undefined
   readonly cachedModel: TappedSessionModel | null
+  readonly cachedModelCatalog?: CompatSessionModelCatalog | null
 }): CompatContextSummary {
-  const { prev, sessionId, extracted, compactingState, compactSupported, cachedModel } = args
+  const {
+    prev,
+    sessionId,
+    extracted,
+    compactingState,
+    compactSupported,
+    cachedModel,
+    cachedModelCatalog
+  } = args
   const base: CompatContextSummary =
     prev && prev.sessionId === sessionId
       ? prev
@@ -121,7 +146,8 @@ export function mergeCompatContextSummary(args: {
           canCompact: compactSupported ?? true,
           compacting: false,
           modelLabel: cachedModel?.displayLabel ?? null,
-          canSwitchModel: cachedModel?.canSwitch ?? false
+          canSwitchModel: cachedModel?.canSwitch ?? false,
+          modelCatalog: cachedModelCatalog ?? null
         }
   const nextPercentage = extracted ? extracted.percentage : base.percentage
   const nextUsed = extracted ? extracted.usedTokens : base.usedTokens
@@ -138,6 +164,7 @@ export function mergeCompatContextSummary(args: {
       : base.compacting && usageChanged
         ? false
         : base.compacting
+  const nextCatalog = cachedModelCatalog ?? base.modelCatalog ?? null
   return {
     sessionId,
     usedTokens: nextUsed,
@@ -146,7 +173,12 @@ export function mergeCompatContextSummary(args: {
     canCompact: compactSupported ?? base.canCompact,
     compacting: nextCompacting,
     modelLabel: cachedModel?.displayLabel ?? base.modelLabel ?? null,
-    canSwitchModel: cachedModel?.canSwitch ?? base.canSwitchModel ?? false
+    canSwitchModel: Boolean(
+      cachedModel?.canSwitch ||
+      (nextCatalog && nextCatalog.models.length > 0) ||
+      base.canSwitchModel
+    ),
+    modelCatalog: nextCatalog
   }
 }
 

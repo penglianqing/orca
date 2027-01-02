@@ -15,6 +15,10 @@ import {
 } from './build8-context-tap'
 import { formatCompactResetCountdown, selectCompactHostQuota } from '../quota/compact-host-quota'
 import {
+  extractRuntimeFenceFromPayload,
+  extractSessionModelCatalogFromPayload
+} from './compat-model-options'
+import {
   isTabNotFoundCloseError,
   isUnsavedDraftCloseError,
   promptUnsavedDraftCloseConfirm,
@@ -205,6 +209,65 @@ describe('Build 8 P0-4: Compact host quota summary', () => {
     expect(summary.providers.find((p) => p.id === 'claude')?.headline.remainingPercent).toBe(60)
     expect(summary.providers.find((p) => p.id === 'codex')?.headline.remainingPercent).toBe(15)
     expect(JSON.stringify(summary)).not.toContain('@')
+  })
+
+  it('prefers weekly (7d) headline over tighter 5h window and extracts live model catalog & runtimeFence', () => {
+    const now = 1_700_000_000_000
+    const snapshot = {
+      claude: { accounts: [], activeAccountId: null },
+      codex: { accounts: [], activeAccountId: null },
+      rateLimits: {
+        claudeTarget: { runtime: 'host', wslDistro: null },
+        codexTarget: { runtime: 'host', wslDistro: null },
+        antigravityTarget: { runtime: 'host', wslDistro: null },
+        inactiveClaudeAccounts: [],
+        inactiveCodexAccounts: [],
+        antigravity: {
+          provider: 'antigravity',
+          status: 'ok',
+          // 5h is tighter (71% left) than 7d (75% left), but Build 10 prefers weekly 7d for headline!
+          session: { usedPercent: 29, windowMinutes: 300, resetsAt: null, resetDescription: null },
+          weekly: { usedPercent: 25, windowMinutes: 10080, resetsAt: null, resetDescription: null },
+          updatedAt: now
+        }
+      }
+    } as unknown as AccountsSnapshot
+
+    const summary = selectCompactHostQuota(snapshot, now, t)
+    expect(summary.providers[0]?.headline.remainingPercent).toBe(75)
+    expect(summary.providers[0]?.headline.windowTag).toBe('wk')
+
+    const catalog = extractSessionModelCatalogFromPayload({
+      agent: 'antigravity',
+      current: { model: 'gemini-4-neon', effort: 'high' },
+      models: [
+        {
+          id: 'gemini-4-neon',
+          label: 'Antigravity · Gemini Neon',
+          efforts: [
+            { value: 'medium', label: 'Medium' },
+            { value: 'high', label: 'High' }
+          ]
+        },
+        { id: 'hidden-model', label: 'Hidden', hidden: true, efforts: [] }
+      ]
+    })
+    expect(catalog).toEqual({
+      agentLabel: 'Antigravity',
+      currentModelId: 'gemini-4-neon',
+      currentEffortId: 'high',
+      models: [
+        {
+          id: 'gemini-4-neon',
+          label: 'Gemini Neon',
+          efforts: [
+            { id: 'medium', label: 'Medium' },
+            { id: 'high', label: 'High' }
+          ]
+        }
+      ]
+    })
+    expect(extractRuntimeFenceFromPayload({ record: { lease: { runtimeFence: 4 } } })).toBe(4)
   })
 
   it('gracefully returns empty providers when snapshot is null', () => {

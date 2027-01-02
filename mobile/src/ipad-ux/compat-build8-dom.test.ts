@@ -124,7 +124,27 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
       canCompact: true,
       compacting: false,
       modelLabel: 'Gemini Neon (High)',
-      canSwitchModel: true
+      canSwitchModel: true,
+      modelCatalog: {
+        agentLabel: 'Antigravity',
+        currentModelId: 'gemini-4-neon',
+        currentEffortId: 'high',
+        models: [
+          {
+            id: 'gemini-4-neon',
+            label: 'Gemini Neon',
+            efforts: [
+              { id: 'medium', label: 'Medium' },
+              { id: 'high', label: 'High' }
+            ]
+          },
+          {
+            id: 'gpt-5.4',
+            label: 'GPT-5.4',
+            efforts: [{ id: 'high', label: 'High' }]
+          }
+        ]
+      }
     }),
     suppressCloseToastUntil: '0',
     otherWorkspacesLabel: '其他工作区',
@@ -139,6 +159,9 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
     quotaOpenDetailsLabel: '查看配额详情',
     quotaCloseLabel: '关闭',
     quotaResetsInTemplate: '{{time}}后重置',
+    modelSectionLabel: '模型',
+    effortSectionLabel: '推理强度',
+    doneLabel: '完成',
     dashboardJson: JSON.stringify({
       updatedAt: 1700000000000,
       totalCount: 2,
@@ -312,6 +335,9 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     const row = doc.getElementById('bottom-row')!
     row.getBoundingClientRect = () =>
       ({ width: 300, height: 52, left: 10, top: 700, right: 310, bottom: 752 }) as DOMRect
+    const filterBtn = row.querySelector('button[aria-label="Filter"]') as HTMLElement
+    filterBtn.getBoundingClientRect = () =>
+      ({ width: 44, height: 44, left: 10, top: 704, right: 54, bottom: 748 }) as DOMRect
 
     api.configure(baseConfig())
 
@@ -321,19 +347,19 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
 
     const quotaBar = doc.getElementById('orca-compat-quota-bar')!
     expect(quotaBar).not.toBeNull()
-    // Collapsed strip shows at most 2 compact providers (`78% 周`, `80% 周`) without long countdowns
+    // Build 10: fixed 128px width (never flex-stretches), equal 44px height, no external refresh button, ultra-minimal `[Icon] 78%  [Icon] 80%`
+    expect(quotaBar.style.width).toBe('128px')
+    expect(quotaBar.style.height).toBe('44px')
+    expect(quotaBar.style.flexGrow === '0' || quotaBar.style.flex.startsWith('0 0')).toBe(true)
+    expect(doc.getElementById('orca-compat-quota-refresh-btn')).toBeNull()
     expect(quotaBar.textContent).toContain('78%')
     expect(quotaBar.textContent).toContain('80%')
+    expect(quotaBar.textContent).not.toContain('周')
+    expect(quotaBar.textContent).not.toContain('5h')
     expect(quotaBar.textContent).not.toContain('3h26m')
     expect(quotaBar.querySelectorAll('[data-orca-quota-provider]').length).toBe(2)
 
-    // Dedicated refresh icon refreshes without opening detail popover
-    const refreshBtn = doc.getElementById('orca-compat-quota-refresh-btn')!
-    refreshBtn.click()
-    expect(posted).toContainEqual({ action: 'refreshQuota' })
-    expect(doc.getElementById('orca-compat-quota-popover')).toBeNull()
-
-    // Clicking strip opens detail popover with all 3 providers + full windows + reset countdown
+    // Clicking strip opens detail popover with all 3 providers + full windows + manual refresh inside popover
     const trigger = doc.getElementById('orca-compat-quota-trigger')!
     trigger.click()
     const popover = doc.getElementById('orca-compat-quota-popover')!
@@ -341,6 +367,10 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     expect(popover.querySelectorAll('[data-orca-quota-detail-provider]').length).toBe(3)
     expect(popover.textContent).toContain('Gemini 3 Pro')
     expect(popover.textContent).toContain('3h26m后重置')
+
+    // Manual refresh inside detail popover works cleanly
+    doc.getElementById('orca-compat-quota-popover-refresh')!.click()
+    expect(posted).toContainEqual({ action: 'refreshQuota' })
 
     // Esc dismisses popover cleanly
     win.dispatchEvent(
@@ -359,9 +389,11 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     doc.getElementById('orca-compat-quota-backdrop')!.click()
     expect(doc.getElementById('orca-compat-quota-popover')).toBeNull()
 
-    // Build 9 Option B: Single board entry button beside quota bar + dual-tab modal (Agents | Workspace board)
+    // Build 9/10 Option B: Single board entry button beside quota bar matches exact 44px height
     const boardBtn = doc.getElementById('orca-compat-dashboard-btn')!
     expect(boardBtn).not.toBeNull()
+    expect(boardBtn.style.height).toBe('44px')
+    expect(boardBtn.style.width).toBe('44px')
     expect(doc.getElementById('orca-compat-dashboard-dot')?.getAttribute('data-indicator')).toBe(
       'needs-you'
     )
@@ -416,22 +448,19 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     expect(doc.getElementById('orca-compat-dashboard-modal')).toBeNull()
   })
 
-  it('P0-5: renders always-visible context usage + current model + /compact button with model picker click and compacting state', () => {
-    const { doc, posted, api } = createDomHarness(1024, 768)
-    const modelPickerClicked = vi.fn()
+  it('P0-5 / Build 10: renders context usage + current model + /compact with zero-focus model picker sheet', () => {
+    const { win, doc, posted, api } = createDomHarness(1024, 768)
+    const editorFocused = vi.fn()
     doc.body.innerHTML = `
       <div id="composer" data-testid="native-chat-composer">
-        <button id="stock-model-btn" aria-label="模型，Gemini Neon">Gemini Neon</button>
-        <textarea data-native-chat-prompt-editor="true"></textarea>
+        <textarea id="chat-editor" data-native-chat-prompt-editor="true"></textarea>
       </div>
     `
     const composer = doc.getElementById('composer')!
     composer.getBoundingClientRect = () =>
       ({ width: 600, height: 90, left: 340, top: 650, right: 940, bottom: 740 }) as DOMRect
-    const stockModelBtn = doc.getElementById('stock-model-btn')!
-    stockModelBtn.getBoundingClientRect = () =>
-      ({ width: 100, height: 28, left: 360, top: 700, right: 460, bottom: 728 }) as DOMRect
-    stockModelBtn.addEventListener('click', modelPickerClicked)
+    const editor = doc.getElementById('chat-editor') as HTMLTextAreaElement
+    editor.addEventListener('focus', editorFocused)
 
     api.configure(baseConfig())
 
@@ -440,10 +469,52 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     expect(bar.textContent).toContain('183k / 1M · 18%')
     expect(bar.textContent).toContain('Gemini Neon (High)')
 
-    // Clicking model badge triggers stock model picker
+    // Clicking model badge opens zero-focus model & effort sheet WITHOUT focusing textarea
     const modelBtn = doc.getElementById('orca-compat-context-model')!
     modelBtn.click()
-    expect(modelPickerClicked).toHaveBeenCalledTimes(1)
+    expect(editorFocused).not.toHaveBeenCalled()
+    expect(doc.activeElement).not.toBe(editor)
+    expect(posted).toContainEqual({ action: 'refreshModelOptions', sessionId: 'sess-1' })
+
+    const modelModal = doc.getElementById('orca-compat-model-modal')!
+    expect(modelModal).not.toBeNull()
+    expect(modelModal.textContent).toContain('Antigravity')
+    expect(modelModal.textContent).toContain('GPT-5.4')
+    expect(modelModal.textContent).toContain('Medium')
+
+    // Selecting effort and model posts setSessionOption without ever touching textarea
+    const effortBtn = modelModal.querySelector(
+      '[data-orca-effort-choice="medium"]'
+    ) as HTMLButtonElement
+    effortBtn.click()
+    expect(posted).toContainEqual({
+      action: 'setSessionOption',
+      sessionId: 'sess-1',
+      key: 'effort',
+      value: 'medium'
+    })
+    const gptBtn = modelModal.querySelector(
+      '[data-orca-model-choice="gpt-5.4"]'
+    ) as HTMLButtonElement
+    gptBtn.click()
+    expect(posted).toContainEqual({
+      action: 'setSessionOption',
+      sessionId: 'sess-1',
+      key: 'model',
+      value: 'gpt-5.4'
+    })
+
+    // Esc closes model modal WITHOUT focusing textarea
+    win.dispatchEvent(
+      new win.KeyboardEvent('keydown', {
+        key: 'Escape',
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true
+      })
+    )
+    expect(doc.getElementById('orca-compat-model-modal')).toBeNull()
+    expect(editorFocused).not.toHaveBeenCalled()
 
     const compactBtn = doc.getElementById('orca-compat-compact-btn') as HTMLButtonElement
     expect(compactBtn).not.toBeNull()

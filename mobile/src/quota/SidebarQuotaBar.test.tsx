@@ -144,25 +144,22 @@ describe('SidebarQuotaBar + SidebarQuotaDetailModal (Build 9)', () => {
       renderer.root.findAll((node) => typeof node.type === 'string' && node.props.testID === id)
         .length === 1
 
-    // Collapsed bar shows only first 2 providers (AGY + Codex), not Claude
+    // Collapsed bar shows only first 2 providers (AGY + Codex), no external refresh button, no window tag text
     expect(hasTestId('sidebar-quota-provider:antigravity')).toBe(true)
     expect(hasTestId('sidebar-quota-provider:codex')).toBe(true)
     expect(hasTestId('sidebar-quota-provider:claude')).toBe(false)
+    expect(hasTestId('sidebar-quota-refresh-button')).toBe(false)
     expect(hasTestId('sidebar-quota-detail-modal')).toBe(false)
+    const collapsedTexts = renderer.root
+      .findAll((node) => node.type === 'Text')
+      .map((node) => String(node.props.children ?? ''))
+      .join('')
+    expect(collapsedTexts).toContain('78')
+    expect(collapsedTexts).toContain('80')
+    expect(collapsedTexts).not.toContain('周')
+    expect(collapsedTexts).not.toContain('5h')
 
-    // Dedicated refresh button stops propagation and does not open modal
-    const stopPropagation = vi.fn()
-    const refreshBtn = renderer.root.find(
-      (node) => node.type === 'Pressable' && node.props.testID === 'sidebar-quota-refresh-button'
-    )
-    act(() => {
-      refreshBtn.props.onPress({ stopPropagation })
-    })
-    expect(stopPropagation).toHaveBeenCalledTimes(1)
-    expect(onRefresh).toHaveBeenCalledTimes(1)
-    expect(hasTestId('sidebar-quota-detail-modal')).toBe(false)
-
-    // Tapping the quota strip opens detail modal with ALL 3 providers
+    // Tapping the quota strip opens detail modal with ALL 3 providers and its manual refresh button
     const trigger = renderer.root.find(
       (node) => node.type === 'Pressable' && node.props.testID === 'sidebar-quota-bar-trigger'
     )
@@ -171,6 +168,14 @@ describe('SidebarQuotaBar + SidebarQuotaDetailModal (Build 9)', () => {
     })
     expect(hasTestId('sidebar-quota-detail-modal')).toBe(true)
     expect(hasTestId('sidebar-quota-detail-provider:claude')).toBe(true)
+
+    const detailRefresh = renderer.root.find(
+      (node) => node.type === 'Pressable' && node.props.testID === 'sidebar-quota-detail-refresh'
+    )
+    act(() => {
+      detailRefresh.props.onPress()
+    })
+    expect(onRefresh).toHaveBeenCalledTimes(1)
 
     // Esc closes the detail modal
     act(() => {

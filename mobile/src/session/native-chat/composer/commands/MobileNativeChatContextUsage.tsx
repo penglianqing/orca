@@ -242,7 +242,10 @@ export const MobileNativeChatContextLimitLine = memo(function MobileNativeChatCo
                 accessibilityRole="button"
                 accessibilityLabel={`${t('chat.contextUsage.switchModel', 'Switch model')}: ${cleanModel}`}
                 hitSlop={HIT_SLOP}
-                onPress={onPressModel}
+                onPress={(event) => {
+                  event?.stopPropagation?.()
+                  onPressModel()
+                }}
                 style={({ pressed }) => [styles.modelTrigger, pressed && pressedStyle]}
               >
                 <Text style={styles.modelText} numberOfLines={1} ellipsizeMode="tail">

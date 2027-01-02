@@ -267,7 +267,14 @@ export function MobileNativeChatComposer({
     onSend,
     fieldRef,
     t,
-    onOpenModelPicker: () => pickerState[1]({ page: 'model', refocus: focused })
+    onOpenModelPicker: () => {
+      // Never focus the text field when opening the model picker from the context bar:
+      // if already focused, blur smoothly first; always keep refocus=false to prevent soft keyboard flash.
+      if (focused) {
+        fieldRef.current?.blur?.()
+      }
+      pickerState[1]({ page: 'model', refocus: false })
+    }
   })
   const mic = onMicPress ? (
     <MobileNativeChatComposerMic

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
-import { Gauge, Kanban, RefreshCw, type LucideIcon } from 'lucide-react-native'
+import { Pressable, Text, View } from 'react-native'
+import { Gauge, Kanban, type LucideIcon } from 'lucide-react-native'
 import { MobileAgentIcon } from '../components/icons/MobileAgentIcon'
 import { AgentDashboardModal } from '../dashboard/AgentDashboardModal'
 import type { AgentDashboardCard, AgentDashboardSummary } from '../dashboard/agent-dashboard-model'
@@ -43,10 +43,9 @@ function headlineNumberTone(remainingPercent: number, colors: MobilePalette): st
 }
 
 /**
- * Desktop-aligned ultra-compact single-line bottom-left quota strip between Filter and `+`:
- * - Collapsed: `[ProviderIcon] 78% 周  [ProviderIcon] 80% 周  [Refresh]`
- * - Tap strip: opens `SidebarQuotaDetailModal` with full providers, 5h/weekly/sub-model windows, and reset countdowns.
- * - Tap refresh icon: refreshes quota independently without opening details.
+ * Desktop-aligned ultra-compact single-line bottom-left quota strip between Filter and Board/`+`:
+ * - Collapsed: `[ProviderIcon] 71% 5h  [ProviderIcon] 79% 周` (no external refresh button so narrow iPad mini sidebars never clip).
+ * - Tap anywhere on strip: opens `SidebarQuotaDetailModal` with full providers, 5h/weekly/sub-model windows, reset countdowns, and manual refresh.
  */
 export function SidebarQuotaBar({
   summary,
@@ -121,7 +120,7 @@ export function SidebarQuotaBar({
           >
             {collapsedProviders.length === 0 ? (
               <View style={styles.emptyRow}>
-                <Gauge size={14} color={colors.textMuted} strokeWidth={2} />
+                <Gauge size={15} color={colors.textMuted} strokeWidth={2} />
                 <Text style={styles.emptyText} numberOfLines={1}>
                   {t('sidebarQuota.title', 'Quota')}
                 </Text>
@@ -136,43 +135,17 @@ export function SidebarQuotaBar({
                       testID={`sidebar-quota-provider:${provider.id}`}
                       style={styles.providerChip}
                     >
-                      <MobileAgentIcon agentId={provider.id} size={14} />
+                      <MobileAgentIcon agentId={provider.id} size={16} />
                       <Text style={styles.metricText} numberOfLines={1}>
                         <Text style={[styles.pctNumber, { color: pctTone }]}>
                           {provider.headline.remainingPercent}
                         </Text>
                         <Text style={[styles.pctUnit, { color: pctTone }]}>%</Text>
-                        {provider.headline.windowTag ? (
-                          <Text style={styles.windowTag}> {provider.headline.windowTag}</Text>
-                        ) : null}
                       </Text>
                     </View>
                   )
                 })}
               </View>
-            )}
-          </Pressable>
-
-          <Pressable
-            testID="sidebar-quota-refresh-button"
-            accessibilityRole="button"
-            accessibilityLabel={t('sidebarQuota.refresh', 'Refresh quota')}
-            disabled={!connected || refreshing}
-            hitSlop={6}
-            onPress={(event) => {
-              event.stopPropagation?.()
-              onRefresh()
-            }}
-            style={({ pressed }) => [
-              styles.refreshButton,
-              (!connected || refreshing) && styles.disabled,
-              pressed && pressedStyle
-            ]}
-          >
-            {refreshing ? (
-              <ActivityIndicator size="small" color={colors.textMuted} />
-            ) : (
-              <RefreshCw size={12.5} color={colors.textMuted} strokeWidth={2} />
             )}
           </Pressable>
         </View>
@@ -188,7 +161,7 @@ export function SidebarQuotaBar({
             }}
             style={({ pressed }) => [styles.roundButton, pressed && pressedStyle]}
           >
-            <Kanban size={17} color={colors.textPrimary} strokeWidth={1.9} />
+            <Kanban size={19} color={colors.textPrimary} strokeWidth={1.9} />
             {dashboard.summary.indicator !== 'none' ? (
               <View
                 testID={`sidebar-agent-dashboard-dot:${dashboard.summary.indicator}`}
@@ -218,7 +191,7 @@ export function SidebarQuotaBar({
               pressed && pressedStyle
             ]}
           >
-            <primary.icon size={18} color={colors.textPrimary} strokeWidth={2} />
+            <primary.icon size={19} color={colors.textPrimary} strokeWidth={2} />
           </Pressable>
         ) : null}
       </View>
@@ -258,16 +231,18 @@ const stylesSheet = themedStyleSheet((colors) => ({
     bottom: 0,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingTop: spacing.sm,
     backgroundColor: colors.bgBase,
     borderTopWidth: 0.5,
     borderTopColor: colors.borderSubtle
   },
   roundButton: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
+    flexGrow: 0,
     flexShrink: 0,
     borderRadius: radii.pill,
     backgroundColor: colors.bgRaised,
@@ -278,8 +253,8 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   statusDot: {
     position: 'absolute',
-    top: 4,
-    right: 4,
+    top: 6,
+    right: 6,
     width: 7,
     height: 7,
     borderRadius: 3.5,
@@ -307,22 +282,22 @@ const stylesSheet = themedStyleSheet((colors) => ({
     fontWeight: '700'
   },
   quotaPill: {
-    flex: 1,
-    minWidth: 0,
-    height: 36,
+    width: 128,
+    height: 44,
+    flexGrow: 0,
+    flexShrink: 0,
     borderRadius: radii.pill,
     backgroundColor: colors.bgRaised,
     borderWidth: 0.5,
     borderColor: colors.borderSubtle,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 8,
-    paddingRight: 3,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
     overflow: 'hidden'
   },
   quotaTrigger: {
-    flex: 1,
-    minWidth: 0,
+    width: '100%',
     height: '100%',
     flexDirection: 'row',
     alignItems: 'center',
@@ -332,24 +307,23 @@ const stylesSheet = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4
+    gap: 5
   },
   emptyText: {
     color: colors.textMuted,
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: '500'
   },
   metricsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
-    minWidth: 0
+    gap: 8
   },
   providerChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 3.5,
     flexShrink: 0
   },
   metricText: {
@@ -357,26 +331,13 @@ const stylesSheet = themedStyleSheet((colors) => ({
     includeFontPadding: false
   },
   pctNumber: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: '600',
     fontVariant: ['tabular-nums']
   },
   pctUnit: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '500',
-    opacity: 0.72
-  },
-  windowTag: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontWeight: '500'
-  },
-  refreshButton: {
-    width: 24,
-    height: 24,
-    flexShrink: 0,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center'
+    opacity: 0.78
   }
 }))

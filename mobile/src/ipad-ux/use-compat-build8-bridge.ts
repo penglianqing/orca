@@ -35,6 +35,13 @@ import {
   type CompatBuild8Config,
   type CompatContextSummary
 } from './compat-build8-config'
+import {
+  applyCompatSessionOption,
+  extractRuntimeFenceFromPayload,
+  extractSessionModelCatalogFromPayload,
+  refreshCompatModelOptions,
+  type CompatSessionModelCatalog
+} from './compat-model-options'
 
 const BOT_MAIN_CLICK_WINDOW_MS = 1_800
 const COMPACT_TIMEOUT_MS = 90_000
@@ -103,6 +110,8 @@ export function useCompatBuild8Bridge(args: {
   )
   const compactSupportBySessionRef = useRef<Map<string, boolean>>(new Map())
   const modelBySessionRef = useRef<Map<string, TappedSessionModel>>(new Map())
+  const modelCatalogBySessionRef = useRef<Map<string, CompatSessionModelCatalog>>(new Map())
+  const runtimeFenceBySessionRef = useRef<Map<string, number>>(new Map())
   const tabsByWorktreeRef = useRef<Map<string, readonly TappedSessionTab[]>>(new Map())
   const activeTabIdByWorktreeRef = useRef<Map<string, string>>(new Map())
   const compactTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -196,19 +205,34 @@ export function useCompatBuild8Bridge(args: {
     const compactingState = extractCompactingStateFromPayload(payload)
     const compactSupport = extractCompactSupportFromPayload(payload)
     const modelInfo = extractSessionModelFromPayload(payload)
+    const modelCatalog = extractSessionModelCatalogFromPayload(payload)
+    const fence = extractRuntimeFenceFromPayload(payload)
     if (compactSupport !== null) {
       compactSupportBySessionRef.current.set(sessionId, compactSupport)
     }
     if (modelInfo !== null) {
       modelBySessionRef.current.set(sessionId, modelInfo)
     }
-    if (!extracted && compactingState === null && compactSupport !== true && !modelInfo) {
+    if (modelCatalog !== null) {
+      modelCatalogBySessionRef.current.set(sessionId, modelCatalog)
+    }
+    if (fence !== null) {
+      runtimeFenceBySessionRef.current.set(sessionId, fence)
+    }
+    if (
+      !extracted &&
+      compactingState === null &&
+      compactSupport !== true &&
+      !modelInfo &&
+      !modelCatalog
+    ) {
       return
     }
     if (activeSessionIdRef.current && sessionId !== activeSessionIdRef.current) {
       return
     }
     const cachedModel = modelBySessionRef.current.get(sessionId) ?? null
+    const cachedModelCatalog = modelCatalogBySessionRef.current.get(sessionId) ?? null
     const compactSupported = compactSupportBySessionRef.current.get(sessionId)
     setContextSummary((prev) =>
       mergeCompatContextSummary({
@@ -217,7 +241,8 @@ export function useCompatBuild8Bridge(args: {
         extracted,
         compactingState,
         compactSupported,
-        cachedModel
+        cachedModel,
+        cachedModelCatalog
       })
     )
   }, [])
@@ -306,11 +331,12 @@ export function useCompatBuild8Bridge(args: {
         return
       }
 
-      // P0-5 / Build 9: Capture contextUsage, compact support & current model from session RPCs.
+      // P0-5 / Build 9-10: Capture contextUsage, compact support, fence & current model from session RPCs.
       if (
         response.ok &&
         (method === 'nativeChat.readSession' ||
           method === 'agentSession.options' ||
+          method === 'agentSession.setOption' ||
           method === 'agentSession.setOptions' ||
           method === 'agentSession.setModel' ||
           method === 'agentSession.history' ||
@@ -476,12 +502,31 @@ export function useCompatBuild8Bridge(args: {
             runCompactForSession(sid)
           }
         },
+        onRefreshModelOptions: (sessionId) => {
+          const sid = sessionId || activeSessionIdRef.current || contextSummary?.sessionId || ''
+          refreshCompatModelOptions(client, sid, (payload) => updateContextUsage(sid, payload))
+        },
+        onSetSessionOption: (sessionId, key, value) => {
+          const sid = sessionId || activeSessionIdRef.current || contextSummary?.sessionId || ''
+          if (client && sid) {
+            void applyCompatSessionOption({
+              client,
+              sessionId: sid,
+              key,
+              value,
+              cachedFence: runtimeFenceBySessionRef.current.get(sid) ?? null,
+              onOptionsRefresh: (p) => updateContextUsage(sid, p),
+              onFenceObserved: (f) => runtimeFenceBySessionRef.current.set(sid, f)
+            })
+          }
+        },
         onEscapeDismissBigBang,
         onFocusComposer: focusComposerInWebShell,
         onCycleTab: cycleSessionTab
       })
     },
     [
+      client,
       contextSummary?.sessionId,
       cycleSessionTab,
       dashboard,
@@ -489,7 +534,8 @@ export function useCompatBuild8Bridge(args: {
       onEscapeDismissBigBang,
       onOpenDashboardCard,
       quota,
-      runCompactForSession
+      runCompactForSession,
+      updateContextUsage
     ]
   )
 

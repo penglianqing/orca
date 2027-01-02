@@ -170,6 +170,9 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
     readonly compactLabel: string
     readonly compactingLabel: string
     readonly switchModelLabel: string
+    readonly modelSectionLabel: string
+    readonly effortSectionLabel: string
+    readonly doneLabel: string
   } | null
   onCompatBuild8Event?: (
     event: NativeSyntheticEvent<
@@ -180,6 +183,8 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
       | { action: 'openWorkspaceCard'; worktreeId: string }
       | { action: 'setWorkspaceStatus'; worktreeId: string; workspaceStatus: string }
       | { action: 'requestCompact'; sessionId?: string }
+      | { action: 'refreshModelOptions'; sessionId?: string }
+      | { action: 'setSessionOption'; sessionId: string; key: 'model' | 'effort'; value: string }
       | { action: 'shortcut'; shortcut: string; handledInDom?: boolean }
     >
   ) => void
