@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform } from 'react-native'
 import type { OrcaMobileWebShellViewHandle } from '../../modules/orca-mobile-web-shell/src/index'
+import { useHostAgentDashboard } from '../dashboard/use-host-agent-dashboard'
 import type { Translate } from '../i18n/mobile-i18n'
-import {
-  dispatchHardwareKeyboardShortcut,
-  useHardwareKeyboardShortcut
-} from '../platform/keyboard/hardware-keyboard'
+import { useHardwareKeyboardShortcut } from '../platform/keyboard/hardware-keyboard'
 import { useCompactHostQuota } from '../quota/use-compact-host-quota'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
@@ -28,7 +26,9 @@ import {
   cycleCompatSessionTab,
   interceptCompatTabCloseError,
   mergeCompatContextSummary,
-  promptAndRunCompatCompact
+  promptAndRunCompatCompact,
+  routeCompatBuild8Event,
+  type CompatBuild8BridgeEvent
 } from './compat-build8-actions'
 import {
   resolveCompatBuild8Config,
@@ -39,11 +39,7 @@ import {
 const BOT_MAIN_CLICK_WINDOW_MS = 1_800
 const COMPACT_TIMEOUT_MS = 90_000
 
-export type CompatBuild8Event =
-  | { readonly action: 'sidebarRowClick'; readonly kind: 'main' | 'child'; readonly label?: string }
-  | { readonly action: 'refreshQuota' }
-  | { readonly action: 'requestCompact'; readonly sessionId?: string }
-  | { readonly action: 'shortcut'; readonly shortcut: string; readonly handledInDom?: boolean }
+export type CompatBuild8Event = CompatBuild8BridgeEvent
 
 export function useCompatBuild8Bridge(args: {
   readonly hostId: string
@@ -54,6 +50,7 @@ export function useCompatBuild8Bridge(args: {
   readonly viewRef: { readonly current: OrcaMobileWebShellViewHandle | null }
   readonly onEscapeDismissBigBang: () => boolean
   readonly onRewriteToHomeChat: (worktreeId: string, chatSessionId: string) => void
+  readonly onOpenDashboardCard?: (worktreeId: string, paneKey?: string) => void
 }): {
   readonly compatBuild8Config: CompatBuild8Config | null
   readonly handleCompatBuild8Event: (event: CompatBuild8Event) => void
@@ -79,11 +76,13 @@ export function useCompatBuild8Bridge(args: {
     t,
     viewRef,
     onEscapeDismissBigBang,
-    onRewriteToHomeChat
+    onRewriteToHomeChat,
+    onOpenDashboardCard
   } = args
   const { client, state: connState } = useHostClient(hostId, { passive: true })
   const lastConnectedAt = client?.getLastConnectedAt() ?? null
   const quota = useCompactHostQuota({ hostId, client, connState, lastConnectedAt })
+  const dashboard = useHostAgentDashboard({ hostId, client, connState, lastConnectedAt, t })
 
   const [botHomeChats, setBotHomeChats] = useState<Record<string, string>>({})
   const [contextSummary, setContextSummary] = useState<CompatContextSummary | null>(null)
@@ -118,6 +117,7 @@ export function useCompatBuild8Bridge(args: {
       .sendRequest('bots.list', undefined)
       .then((reply) => {
         if (!cancelled && reply.ok) {
+          dashboard.ingestBotsPayload(reply.result)
           const map = extractBotHomeChatMap(reply.result)
           if (Object.keys(map).length > 0) {
             setBotHomeChats(map)
@@ -128,7 +128,7 @@ export function useCompatBuild8Bridge(args: {
     return () => {
       cancelled = true
     }
-  }, [client, connState, lastConnectedAt])
+  }, [client, connState, dashboard.ingestBotsPayload, lastConnectedAt])
 
   useEffect(
     () => () => {
@@ -262,12 +262,21 @@ export function useCompatBuild8Bridge(args: {
           ? (params as Record<string, unknown>)
           : null
 
-      // P0-1: Keep bot home chat map fresh whenever bots.list returns.
+      // P0-1 & Build 9 Dashboard: Keep bot home chat map and bot names fresh on bots.list.
       if (method === 'bots.list' && response.ok) {
+        dashboard.ingestBotsPayload(response.result)
         const map = extractBotHomeChatMap(response.result)
         if (Object.keys(map).length > 0) {
           setBotHomeChats(map)
         }
+        return
+      }
+      if (method === 'worktree.ps' && response.ok) {
+        dashboard.ingestWorktreePayload(response.result)
+        return
+      }
+      if ((method === 'settings.get' || method === 'uiChrome.get') && response.ok) {
+        dashboard.ingestSettingsPayload(response.result)
         return
       }
 
@@ -328,7 +337,7 @@ export function useCompatBuild8Bridge(args: {
         })
       }
     },
-    [client, syncTabsForWorktree, t, updateContextUsage]
+    [client, dashboard, syncTabsForWorktree, t, updateContextUsage]
   )
 
   const handleBridgeSubscriptionEvent = useCallback(
@@ -337,6 +346,9 @@ export function useCompatBuild8Bridge(args: {
         params && typeof params === 'object' && !Array.isArray(params)
           ? (params as Record<string, unknown>)
           : null
+      if (method.startsWith('worktree.') || method.startsWith('sidebarFeed.')) {
+        dashboard.ingestWorktreePayload(payload)
+      }
       if (method === 'session.tabs.subscribe') {
         const rawWorktree = typeof paramRec?.worktree === 'string' ? paramRec.worktree : ''
         const worktreeId =
@@ -358,7 +370,7 @@ export function useCompatBuild8Bridge(args: {
         updateContextUsage(sid, payload)
       }
     },
-    [syncTabsForWorktree, updateContextUsage]
+    [dashboard, syncTabsForWorktree, updateContextUsage]
   )
 
   const runCompactForSession = useCallback(
@@ -445,51 +457,37 @@ export function useCompatBuild8Bridge(args: {
 
   const handleCompatBuild8Event = useCallback(
     (event: CompatBuild8Event) => {
-      if (event.action === 'sidebarRowClick') {
-        lastSidebarClickRef.current = { kind: event.kind, at: Date.now() }
-        return
-      }
-      if (event.action === 'refreshQuota') {
-        quota.refresh()
-        return
-      }
-      if (event.action === 'requestCompact') {
-        const sid = event.sessionId || activeSessionIdRef.current || contextSummary?.sessionId || ''
-        if (sid) {
-          runCompactForSession(sid)
-        }
-        return
-      }
-      if (event.action === 'shortcut') {
-        if (event.shortcut === 'escape') {
-          if (onEscapeDismissBigBang()) {
-            setTimeout(() => focusComposerInWebShell(), 80)
+      routeCompatBuild8Event(event, {
+        onSidebarRowClick: (kind) => {
+          lastSidebarClickRef.current = { kind, at: Date.now() }
+        },
+        onRefreshQuota: quota.refresh,
+        onRefreshDashboard: dashboard.refresh,
+        onOpenDashboardCard: (worktreeId, paneKey, sid) => {
+          if (sid) {
+            pendingTargetSessionIdRef.current = sid
           }
-          return
-        }
-        if (event.shortcut === 'prevTab') {
-          cycleSessionTab(-1)
-          return
-        }
-        if (event.shortcut === 'nextTab') {
-          cycleSessionTab(1)
-          return
-        }
-        if (
-          !event.handledInDom &&
-          (event.shortcut === 'prevWorkspace' ||
-            event.shortcut === 'nextWorkspace' ||
-            event.shortcut === 'toggleSidebar')
-        ) {
-          dispatchHardwareKeyboardShortcut(event.shortcut)
-        }
-      }
+          onOpenDashboardCard?.(worktreeId, paneKey)
+        },
+        onSetWorkspaceStatus: dashboard.setWorkspaceStatus,
+        onRequestCompact: (sessionId) => {
+          const sid = sessionId || activeSessionIdRef.current || contextSummary?.sessionId || ''
+          if (sid) {
+            runCompactForSession(sid)
+          }
+        },
+        onEscapeDismissBigBang,
+        onFocusComposer: focusComposerInWebShell,
+        onCycleTab: cycleSessionTab
+      })
     },
     [
       contextSummary?.sessionId,
       cycleSessionTab,
+      dashboard,
       focusComposerInWebShell,
       onEscapeDismissBigBang,
+      onOpenDashboardCard,
       quota,
       runCompactForSession
     ]
@@ -501,11 +499,22 @@ export function useCompatBuild8Bridge(args: {
         colorScheme,
         botHomeChats,
         quota: quota.summary,
+        dashboard: dashboard.summary,
+        workspaceBoard: dashboard.workspaceBoard,
         context: contextSummary,
         suppressCloseToastUntil,
         t
       }),
-    [botHomeChats, colorScheme, contextSummary, quota.summary, suppressCloseToastUntil, t]
+    [
+      botHomeChats,
+      colorScheme,
+      contextSummary,
+      dashboard.summary,
+      dashboard.workspaceBoard,
+      quota.summary,
+      suppressCloseToastUntil,
+      t
+    ]
   )
 
   return {

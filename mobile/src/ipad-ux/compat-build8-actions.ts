@@ -1,5 +1,6 @@
 import { Alert } from 'react-native'
 import type { Translate } from '../i18n/mobile-i18n'
+import { dispatchHardwareKeyboardShortcut } from '../platform/keyboard/hardware-keyboard'
 import {
   isTabNotFoundCloseError,
   isUnsavedDraftCloseError,
@@ -8,8 +9,96 @@ import {
 } from '../session/tabs/unsaved-draft-close-confirm'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
-import type { TappedContextUsage, TappedSessionModel, TappedSessionTab } from './build8-context-tap'
+import {
+  extractAgentSessionIdFromPaneKey,
+  type TappedContextUsage,
+  type TappedSessionModel,
+  type TappedSessionTab
+} from './build8-context-tap'
 import type { CompatContextSummary } from './compat-build8-config'
+
+export type CompatBuild8BridgeEvent =
+  | { readonly action: 'sidebarRowClick'; readonly kind: 'main' | 'child'; readonly label?: string }
+  | { readonly action: 'refreshQuota' }
+  | { readonly action: 'refreshDashboard' }
+  | {
+      readonly action: 'openDashboardCard'
+      readonly worktreeId: string
+      readonly paneKey?: string
+      readonly sessionId?: string
+    }
+  | { readonly action: 'openWorkspaceCard'; readonly worktreeId: string }
+  | {
+      readonly action: 'setWorkspaceStatus'
+      readonly worktreeId: string
+      readonly workspaceStatus: string
+    }
+  | { readonly action: 'requestCompact'; readonly sessionId?: string }
+  | { readonly action: 'shortcut'; readonly shortcut: string; readonly handledInDom?: boolean }
+
+export function routeCompatBuild8Event(
+  event: CompatBuild8BridgeEvent,
+  handlers: {
+    readonly onSidebarRowClick: (kind: 'main' | 'child') => void
+    readonly onRefreshQuota: () => void
+    readonly onRefreshDashboard: () => void
+    readonly onOpenDashboardCard: (
+      worktreeId: string,
+      paneKey?: string,
+      sessionId?: string | null
+    ) => void
+    readonly onSetWorkspaceStatus: (worktreeId: string, workspaceStatus: string) => void
+    readonly onRequestCompact: (sessionId?: string) => void
+    readonly onEscapeDismissBigBang: () => boolean
+    readonly onFocusComposer: () => void
+    readonly onCycleTab: (delta: 1 | -1) => void
+  }
+): void {
+  switch (event.action) {
+    case 'sidebarRowClick':
+      handlers.onSidebarRowClick(event.kind)
+      return
+    case 'refreshQuota':
+      handlers.onRefreshQuota()
+      return
+    case 'refreshDashboard':
+      handlers.onRefreshDashboard()
+      return
+    case 'openDashboardCard':
+      handlers.onOpenDashboardCard(
+        event.worktreeId,
+        event.paneKey || undefined,
+        event.sessionId || extractAgentSessionIdFromPaneKey(event.paneKey)
+      )
+      return
+    case 'openWorkspaceCard':
+      handlers.onOpenDashboardCard(event.worktreeId, undefined, null)
+      return
+    case 'setWorkspaceStatus':
+      handlers.onSetWorkspaceStatus(event.worktreeId, event.workspaceStatus)
+      return
+    case 'requestCompact':
+      handlers.onRequestCompact(event.sessionId)
+      return
+    case 'shortcut':
+      if (event.shortcut === 'escape') {
+        if (handlers.onEscapeDismissBigBang()) {
+          setTimeout(() => handlers.onFocusComposer(), 80)
+        }
+      } else if (event.shortcut === 'prevTab') {
+        handlers.onCycleTab(-1)
+      } else if (event.shortcut === 'nextTab') {
+        handlers.onCycleTab(1)
+      } else if (
+        !event.handledInDom &&
+        (event.shortcut === 'prevWorkspace' ||
+          event.shortcut === 'nextWorkspace' ||
+          event.shortcut === 'toggleSidebar')
+      ) {
+        dispatchHardwareKeyboardShortcut(event.shortcut)
+      }
+  }
+}
 
 /** Merge newly tapped context usage, compacting state, and model metadata into a CompatContextSummary. */
 export function mergeCompatContextSummary(args: {

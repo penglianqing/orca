@@ -84,6 +84,16 @@ export function useShellCompatLayer(args: {
           [SESSION_PANE_INTENT_PARAM]: nextPaneIntent()
         }
       })
+    },
+    onOpenDashboardCard: (worktreeId, paneKey) => {
+      publishRouteRef.current?.({
+        pathname: mobileSessionPathname(hostId, worktreeId),
+        params: {
+          ...pageRoute.params,
+          ...(paneKey ? { paneKey } : {}),
+          [SESSION_PANE_INTENT_PARAM]: nextPaneIntent()
+        }
+      })
     }
   })
 

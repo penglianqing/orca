@@ -188,7 +188,12 @@ enum MobileWebShellBuild8Compat {
       }
       var row = target.closest ? target.closest('[role="button"], button, a') : null;
       if (!row || isInsideModalOrSheet(row)) return;
-      if (row.getAttribute('data-orca-compat-quota') === '1' || row.closest('#orca-compat-quota-bar')) return;
+      if (
+        row.getAttribute('data-orca-compat-quota') === '1' ||
+        row.closest('#orca-compat-quota-bar') ||
+        row.closest('#orca-compat-dashboard-btn') ||
+        row.closest('#orca-compat-dashboard-modal')
+      ) return;
       var label = norm(row.getAttribute('aria-label') || row.textContent);
       if (!label) return;
 
@@ -682,8 +687,8 @@ enum MobileWebShellBuild8Compat {
         strip.style.display = 'flex';
         strip.style.alignItems = 'center';
         strip.style.justifyContent = 'center';
-        strip.style.gap = '10px';
-        strip.style.padding = '0 4px 0 8px';
+        strip.style.gap = '7px';
+        strip.style.padding = '0 2px 0 6px';
         strip.style.cursor = 'pointer';
         strip.style.overflow = 'hidden';
         strip.addEventListener('click', function (ev) {
@@ -713,14 +718,14 @@ enum MobileWebShellBuild8Compat {
             chip.setAttribute('data-orca-quota-provider', String(p.id || ''));
             chip.style.display = 'inline-flex';
             chip.style.alignItems = 'center';
-            chip.style.gap = '4px';
+            chip.style.gap = '3px';
             chip.style.flexShrink = '0';
             chip.style.whiteSpace = 'nowrap';
-            chip.appendChild(makeProviderSvg(p.id, 14, dark));
+            chip.appendChild(makeProviderSvg(p.id, 13, dark));
 
             var metric = document.createElement('span');
             metric.style.fontVariantNumeric = 'tabular-nums';
-            metric.style.fontSize = '12.5px';
+            metric.style.fontSize = '12px';
             metric.style.fontWeight = '600';
             metric.style.color = pctColor;
             metric.textContent = String(pct);
@@ -747,8 +752,8 @@ enum MobileWebShellBuild8Compat {
         refreshBtn.type = 'button';
         refreshBtn.id = 'orca-compat-quota-refresh-btn';
         refreshBtn.setAttribute('aria-label', (activeConfig && activeConfig.quotaRefreshLabel) || '刷新配额');
-        refreshBtn.style.width = '28px';
-        refreshBtn.style.height = '28px';
+        refreshBtn.style.width = '24px';
+        refreshBtn.style.height = '24px';
         refreshBtn.style.flexShrink = '0';
         refreshBtn.style.border = 'none';
         refreshBtn.style.borderRadius = '999px';
@@ -757,7 +762,7 @@ enum MobileWebShellBuild8Compat {
         refreshBtn.style.alignItems = 'center';
         refreshBtn.style.justifyContent = 'center';
         refreshBtn.style.cursor = 'pointer';
-        refreshBtn.appendChild(makeRefreshSvg(13, dark ? '#8e8e93' : '#636366'));
+        refreshBtn.appendChild(makeRefreshSvg(12.5, dark ? '#8e8e93' : '#636366'));
         refreshBtn.addEventListener('click', function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
@@ -769,6 +774,895 @@ enum MobileWebShellBuild8Compat {
       renderQuotaPopover(lastQuotaSummary);
     }
 
+    // -------------------------------------------------------------------------
+    // Build 9 Option B: Single Board Entry Button + Dual-Tab Modal (Agents | Workspace board)
+    // -------------------------------------------------------------------------
+    var dashboardModalOpen = false;
+    var boardActiveTab = 'agents';
+    var boardNarrowAgentBucket = 'needs-you';
+    var boardNarrowWorkspaceStatusId = 'todo';
+    var boardEditingWorkspaceId = null;
+    var lastDashboardSummary = { totalCount: 0, counts: { 'needs-you': 0, working: 0, done: 0, idle: 0 }, indicator: 'none', columns: [] };
+    var lastWorkspaceBoard = { totalCount: 0, statuses: [], columns: [] };
+
+    function makeKanbanSvg(size, color) {
+      var ns = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('width', String(size));
+      svg.setAttribute('height', String(size));
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', color);
+      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      var lines = [
+        ['6', '5', '6', '16'],
+        ['12', '5', '12', '11'],
+        ['18', '5', '18', '19']
+      ];
+      for (var i = 0; i < lines.length; i++) {
+        var ln = document.createElementNS(ns, 'line');
+        ln.setAttribute('x1', lines[i][0]);
+        ln.setAttribute('y1', lines[i][1]);
+        ln.setAttribute('x2', lines[i][2]);
+        ln.setAttribute('y2', lines[i][3]);
+        svg.appendChild(ln);
+      }
+      return svg;
+    }
+
+    function bucketDotColor(bucket, dark) {
+      if (bucket === 'needs-you') return dark ? '#ffb340' : '#d97706';
+      if (bucket === 'working') return dark ? '#409cff' : '#007aff';
+      if (bucket === 'done') return dark ? '#30d158' : '#248a3d';
+      return dark ? '#8e8e93' : '#636366';
+    }
+
+    function workspaceStatusColor(color, dark) {
+      if (color === 'conductor-progress' || color === 'amber' || color === 'yellow') return dark ? '#ffb340' : '#d97706';
+      if (color === 'conductor-review' || color === 'blue' || color === 'purple' || color === 'violet') return dark ? '#409cff' : '#007aff';
+      if (color === 'conductor-done' || color === 'green' || color === 'emerald') return dark ? '#30d158' : '#248a3d';
+      if (color === 'red') return dark ? '#ff6961' : '#d70015';
+      return dark ? '#8e8e93' : '#636366';
+    }
+
+    function bucketLabel(bucket) {
+      if (bucket === 'needs-you') return (activeConfig && activeConfig.dashboardNeedsYouLabel) || '需要你';
+      if (bucket === 'working') return (activeConfig && activeConfig.dashboardWorkingLabel) || '工作中';
+      if (bucket === 'done') return (activeConfig && activeConfig.dashboardDoneLabel) || '已完成';
+      return (activeConfig && activeConfig.dashboardIdleLabel) || '空闲';
+    }
+
+    function closeDashboardModal() {
+      if (!dashboardModalOpen) return false;
+      dashboardModalOpen = false;
+      boardEditingWorkspaceId = null;
+      var bd = document.getElementById('orca-compat-dashboard-backdrop');
+      if (bd && bd.parentElement) bd.parentElement.removeChild(bd);
+      var modal = document.getElementById('orca-compat-dashboard-modal');
+      if (modal && modal.parentElement) modal.parentElement.removeChild(modal);
+      return true;
+    }
+
+    function renderAgentBoardColumns(container, summary, isWide, dark) {
+      var cols = (summary && Array.isArray(summary.columns) && summary.columns.length > 0)
+        ? summary.columns
+        : [
+            { bucket: 'needs-you', cards: [] },
+            { bucket: 'working', cards: [] },
+            { bucket: 'done', cards: [] },
+            { bucket: 'idle', cards: [] }
+          ];
+
+      function buildColumnEl(col) {
+        var sec = document.createElement('div');
+        sec.setAttribute('data-orca-dashboard-column', String(col.bucket || ''));
+        sec.style.flex = isWide ? '1 1 200px' : '1 1 auto';
+        sec.style.minWidth = isWide ? '200px' : '0';
+        sec.style.display = 'flex';
+        sec.style.flexDirection = 'column';
+        sec.style.borderRadius = '12px';
+        sec.style.background = dark ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.03)';
+        sec.style.border = dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)';
+        sec.style.overflow = 'hidden';
+
+        var hd = document.createElement('div');
+        hd.style.display = 'flex';
+        hd.style.alignItems = 'center';
+        hd.style.gap = '6px';
+        hd.style.padding = '8px 10px';
+        hd.style.borderBottom = dark ? '1px solid rgba(255,255,255,0.07)' : '1px solid rgba(0,0,0,0.07)';
+
+        var dot = document.createElement('span');
+        dot.style.width = '7px';
+        dot.style.height = '7px';
+        dot.style.borderRadius = '999px';
+        dot.style.background = bucketDotColor(col.bucket, dark);
+        dot.style.flexShrink = '0';
+        hd.appendChild(dot);
+
+        var title = document.createElement('span');
+        title.style.fontSize = '12px';
+        title.style.fontWeight = '600';
+        title.style.flex = '1';
+        title.textContent = bucketLabel(col.bucket);
+        hd.appendChild(title);
+
+        var cnt = document.createElement('span');
+        cnt.setAttribute('data-orca-dashboard-count', String(col.bucket || ''));
+        cnt.style.fontSize = '11px';
+        cnt.style.fontWeight = '600';
+        cnt.style.padding = '1px 6px';
+        cnt.style.borderRadius = '999px';
+        cnt.style.fontVariantNumeric = 'tabular-nums';
+        cnt.style.background = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
+        cnt.textContent = String((col.cards || []).length);
+        hd.appendChild(cnt);
+        sec.appendChild(hd);
+
+        var list = document.createElement('div');
+        list.style.flex = '1 1 auto';
+        list.style.overflowY = 'auto';
+        list.style.padding = '8px';
+        list.style.display = 'flex';
+        list.style.flexDirection = 'column';
+        list.style.gap = '7px';
+
+        var cards = Array.isArray(col.cards) ? col.cards : [];
+        if (cards.length === 0) {
+          var emp = document.createElement('div');
+          emp.style.fontSize = '12px';
+          emp.style.opacity = '0.55';
+          emp.style.textAlign = 'center';
+          emp.style.padding = '14px 0';
+          emp.textContent = (activeConfig && activeConfig.dashboardBucketEmptyLabel) || '暂无';
+          list.appendChild(emp);
+        } else {
+          for (var i = 0; i < cards.length; i++) {
+            (function (card) {
+              var btn = document.createElement('button');
+              btn.type = 'button';
+              btn.setAttribute('data-orca-dashboard-card', String(card.id || ''));
+              btn.style.width = '100%';
+              btn.style.textAlign = 'left';
+              btn.style.borderRadius = '10px';
+              btn.style.padding = '9px';
+              btn.style.cursor = 'pointer';
+              btn.style.display = 'flex';
+              btn.style.flexDirection = 'column';
+              btn.style.gap = '4px';
+              btn.style.boxSizing = 'border-box';
+              btn.style.background = dark ? 'rgba(255,255,255,0.06)' : '#ffffff';
+              btn.style.border = card.isFailed
+                ? ('1px solid ' + (dark ? '#ff6961' : '#d70015'))
+                : (dark ? '1px solid rgba(255,255,255,0.09)' : '1px solid rgba(0,0,0,0.08)');
+              btn.style.color = 'inherit';
+
+              var top = document.createElement('div');
+              top.style.display = 'flex';
+              top.style.alignItems = 'center';
+              top.style.justifyContent = 'space-between';
+              top.style.gap = '6px';
+
+              var ws = document.createElement('span');
+              ws.style.fontSize = '12.5px';
+              ws.style.fontWeight = '600';
+              ws.style.overflow = 'hidden';
+              ws.style.textOverflow = 'ellipsis';
+              ws.style.whiteSpace = 'nowrap';
+              ws.textContent = String(card.workspaceName || '');
+              top.appendChild(ws);
+
+              var meta = document.createElement('span');
+              meta.style.display = 'inline-flex';
+              meta.style.alignItems = 'center';
+              meta.style.gap = '5px';
+              meta.style.flexShrink = '0';
+              if (card.unread) {
+                var ud = document.createElement('span');
+                ud.style.width = '6px';
+                ud.style.height = '6px';
+                ud.style.borderRadius = '999px';
+                ud.style.background = dark ? '#409cff' : '#007aff';
+                meta.appendChild(ud);
+              }
+              if (card.ageLabel) {
+                var age = document.createElement('span');
+                age.style.fontSize = '11px';
+                age.style.opacity = '0.58';
+                age.style.fontVariantNumeric = 'tabular-nums';
+                age.textContent = String(card.ageLabel);
+                meta.appendChild(age);
+              }
+              top.appendChild(meta);
+              btn.appendChild(top);
+
+              var cTitle = document.createElement('div');
+              cTitle.style.fontSize = '12px';
+              cTitle.style.opacity = '0.86';
+              cTitle.style.lineHeight = '1.35';
+              cTitle.textContent = String(card.title || '');
+              btn.appendChild(cTitle);
+
+              if (card.statusText && card.statusText !== card.title) {
+                var st = document.createElement('div');
+                st.style.fontSize = '11px';
+                st.style.opacity = '0.6';
+                st.style.overflow = 'hidden';
+                st.style.textOverflow = 'ellipsis';
+                st.style.whiteSpace = 'nowrap';
+                st.textContent = String(card.statusText);
+                btn.appendChild(st);
+              }
+
+              if (card.isFailed) {
+                var badge = document.createElement('span');
+                badge.setAttribute('data-orca-dashboard-failed-badge', '1');
+                badge.style.alignSelf = 'flex-start';
+                badge.style.fontSize = '10.5px';
+                badge.style.fontWeight = '700';
+                badge.style.padding = '2px 7px';
+                badge.style.borderRadius = '999px';
+                badge.style.background = 'rgba(255,59,48,0.16)';
+                badge.style.color = dark ? '#ff6961' : '#d70015';
+                badge.textContent = (activeConfig && activeConfig.dashboardFailedBadgeLabel) || '失败';
+                btn.appendChild(badge);
+              }
+
+              btn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeDashboardModal();
+                postEvent({
+                  action: 'openDashboardCard',
+                  worktreeId: String(card.worktreeId || ''),
+                  paneKey: String(card.paneKey || ''),
+                  sessionId: String(card.sessionId || '')
+                });
+              });
+              list.appendChild(btn);
+            })(cards[i]);
+          }
+        }
+        sec.appendChild(list);
+        return sec;
+      }
+
+      if (isWide) {
+        var grid = document.createElement('div');
+        grid.style.flex = '1 1 auto';
+        grid.style.minHeight = '0';
+        grid.style.display = 'flex';
+        grid.style.gap = '8px';
+        grid.style.padding = '10px';
+        grid.style.overflowX = 'auto';
+        for (var c = 0; c < cols.length; c++) {
+          grid.appendChild(buildColumnEl(cols[c]));
+        }
+        container.appendChild(grid);
+      } else {
+        var tabs = document.createElement('div');
+        tabs.style.display = 'flex';
+        tabs.style.gap = '5px';
+        tabs.style.padding = '8px 10px 0 10px';
+        for (var t = 0; t < cols.length; t++) {
+          (function (col) {
+            var active = col.bucket === boardNarrowAgentBucket;
+            var tb = document.createElement('button');
+            tb.type = 'button';
+            tb.style.flex = '1 1 0';
+            tb.style.border = active ? (dark ? '1px solid rgba(255,255,255,0.16)' : '1px solid rgba(0,0,0,0.14)') : 'none';
+            tb.style.borderRadius = '8px';
+            tb.style.padding = '5px 4px';
+            tb.style.fontSize = '11px';
+            tb.style.fontWeight = active ? '600' : '500';
+            tb.style.background = active ? (dark ? 'rgba(255,255,255,0.10)' : '#ffffff') : (dark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)');
+            tb.style.color = 'inherit';
+            tb.style.cursor = 'pointer';
+            tb.textContent = bucketLabel(col.bucket) + ' ' + String((col.cards || []).length);
+            tb.addEventListener('click', function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              boardNarrowAgentBucket = col.bucket;
+              renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, true);
+            });
+            tabs.appendChild(tb);
+          })(cols[t]);
+        }
+        container.appendChild(tabs);
+        var activeCol = cols[0];
+        for (var k = 0; k < cols.length; k++) {
+          if (cols[k].bucket === boardNarrowAgentBucket) { activeCol = cols[k]; break; }
+        }
+        var wrap = document.createElement('div');
+        wrap.style.flex = '1 1 auto';
+        wrap.style.minHeight = '0';
+        wrap.style.display = 'flex';
+        wrap.style.padding = '8px 10px 10px 10px';
+        if (activeCol) wrap.appendChild(buildColumnEl(activeCol));
+        container.appendChild(wrap);
+      }
+    }
+
+    function renderWorkspaceBoardColumns(container, board, isWide, dark) {
+      var cols = (board && Array.isArray(board.columns) && board.columns.length > 0)
+        ? board.columns
+        : [
+            { status: { id: 'todo', label: '待办', color: 'neutral' }, cards: [] },
+            { status: { id: 'in-progress', label: '进行中', color: 'conductor-progress' }, cards: [] },
+            { status: { id: 'in-review', label: '评审中', color: 'conductor-review' }, cards: [] },
+            { status: { id: 'completed', label: '完成', color: 'conductor-done' }, cards: [] }
+          ];
+      var statuses = (board && Array.isArray(board.statuses) && board.statuses.length > 0)
+        ? board.statuses
+        : cols.map(function (c) { return c.status; });
+
+      function buildWsCol(col) {
+        var st = col.status || { id: 'todo', label: 'Todo', color: 'neutral' };
+        var sec = document.createElement('div');
+        sec.setAttribute('data-orca-workspace-column', String(st.id || ''));
+        sec.style.flex = isWide ? '1 1 200px' : '1 1 auto';
+        sec.style.minWidth = isWide ? '200px' : '0';
+        sec.style.display = 'flex';
+        sec.style.flexDirection = 'column';
+        sec.style.borderRadius = '12px';
+        sec.style.background = dark ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.03)';
+        sec.style.border = dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)';
+        sec.style.overflow = 'hidden';
+
+        var hd = document.createElement('div');
+        hd.style.display = 'flex';
+        hd.style.alignItems = 'center';
+        hd.style.gap = '6px';
+        hd.style.padding = '8px 10px';
+        hd.style.borderBottom = dark ? '1px solid rgba(255,255,255,0.07)' : '1px solid rgba(0,0,0,0.07)';
+
+        var dot = document.createElement('span');
+        dot.style.width = '7px';
+        dot.style.height = '7px';
+        dot.style.borderRadius = '999px';
+        dot.style.background = workspaceStatusColor(st.color, dark);
+        dot.style.flexShrink = '0';
+        hd.appendChild(dot);
+
+        var title = document.createElement('span');
+        title.style.fontSize = '12px';
+        title.style.fontWeight = '600';
+        title.style.flex = '1';
+        title.textContent = String(st.label || st.id);
+        hd.appendChild(title);
+
+        var cnt = document.createElement('span');
+        cnt.setAttribute('data-orca-workspace-count', String(st.id || ''));
+        cnt.style.fontSize = '11px';
+        cnt.style.fontWeight = '600';
+        cnt.style.padding = '1px 6px';
+        cnt.style.borderRadius = '999px';
+        cnt.style.fontVariantNumeric = 'tabular-nums';
+        cnt.style.background = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
+        cnt.textContent = String((col.cards || []).length);
+        hd.appendChild(cnt);
+        sec.appendChild(hd);
+
+        var list = document.createElement('div');
+        list.style.flex = '1 1 auto';
+        list.style.overflowY = 'auto';
+        list.style.padding = '8px';
+        list.style.display = 'flex';
+        list.style.flexDirection = 'column';
+        list.style.gap = '7px';
+
+        var cards = Array.isArray(col.cards) ? col.cards : [];
+        if (cards.length === 0) {
+          var emp = document.createElement('div');
+          emp.style.fontSize = '12px';
+          emp.style.opacity = '0.55';
+          emp.style.textAlign = 'center';
+          emp.style.padding = '14px 0';
+          emp.textContent = (activeConfig && activeConfig.dashboardBucketEmptyLabel) || '暂无';
+          list.appendChild(emp);
+        } else {
+          for (var i = 0; i < cards.length; i++) {
+            (function (card) {
+              var box = document.createElement('div');
+              box.setAttribute('data-orca-workspace-card', String(card.worktreeId || ''));
+              box.style.borderRadius = '10px';
+              box.style.padding = '9px';
+              box.style.display = 'flex';
+              box.style.flexDirection = 'column';
+              box.style.gap = '5px';
+              box.style.background = dark ? 'rgba(255,255,255,0.06)' : '#ffffff';
+              box.style.border = card.hasNeedsYou
+                ? ('1px solid ' + (dark ? '#ffb340' : '#d97706'))
+                : (dark ? '1px solid rgba(255,255,255,0.09)' : '1px solid rgba(0,0,0,0.08)');
+
+              var mainBtn = document.createElement('button');
+              mainBtn.type = 'button';
+              mainBtn.setAttribute('data-orca-workspace-open', String(card.worktreeId || ''));
+              mainBtn.style.border = 'none';
+              mainBtn.style.background = 'transparent';
+              mainBtn.style.padding = '0';
+              mainBtn.style.textAlign = 'left';
+              mainBtn.style.color = 'inherit';
+              mainBtn.style.cursor = 'pointer';
+              mainBtn.style.display = 'flex';
+              mainBtn.style.flexDirection = 'column';
+              mainBtn.style.gap = '3px';
+
+              var top = document.createElement('div');
+              top.style.display = 'flex';
+              top.style.alignItems = 'center';
+              top.style.justifyContent = 'space-between';
+              top.style.gap = '6px';
+              var name = document.createElement('span');
+              name.style.fontSize = '12.5px';
+              name.style.fontWeight = '600';
+              name.style.overflow = 'hidden';
+              name.style.textOverflow = 'ellipsis';
+              name.style.whiteSpace = 'nowrap';
+              name.textContent = String(card.displayName || '');
+              top.appendChild(name);
+              if (card.ageLabel) {
+                var age = document.createElement('span');
+                age.style.fontSize = '11px';
+                age.style.opacity = '0.58';
+                age.style.flexShrink = '0';
+                age.textContent = String(card.ageLabel);
+                top.appendChild(age);
+              }
+              mainBtn.appendChild(top);
+
+              var subParts = [];
+              if (card.repo && card.repo !== card.displayName) subParts.push(card.repo);
+              if (card.branch && card.branch !== card.displayName) subParts.push(card.branch);
+              if (subParts.length > 0) {
+                var sub = document.createElement('div');
+                sub.style.fontSize = '11px';
+                sub.style.opacity = '0.62';
+                sub.style.overflow = 'hidden';
+                sub.style.textOverflow = 'ellipsis';
+                sub.style.whiteSpace = 'nowrap';
+                sub.textContent = subParts.join(' · ');
+                mainBtn.appendChild(sub);
+              }
+
+              if (card.activeSummary) {
+                var sum = document.createElement('div');
+                sum.style.fontSize = '11px';
+                sum.style.fontWeight = '500';
+                sum.style.color = card.hasNeedsYou
+                  ? (dark ? '#ffb340' : '#d97706')
+                  : card.hasWorking
+                    ? (dark ? '#409cff' : '#007aff')
+                    : (dark ? '#aeaeb2' : '#636366');
+                sum.textContent = String(card.activeSummary);
+                mainBtn.appendChild(sum);
+              }
+
+              mainBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeDashboardModal();
+                postEvent({ action: 'openWorkspaceCard', worktreeId: String(card.worktreeId || '') });
+              });
+              box.appendChild(mainBtn);
+
+              var foot = document.createElement('div');
+              foot.style.display = 'flex';
+              foot.style.alignItems = 'center';
+              var pill = document.createElement(card.canEditStatus ? 'button' : 'span');
+              if (card.canEditStatus) {
+                pill.type = 'button';
+                pill.setAttribute('data-orca-workspace-status-btn', String(card.worktreeId || ''));
+                pill.setAttribute('aria-label', ((activeConfig && activeConfig.dashboardChangeStatusLabel) || '更改状态') + ': ' + String(card.statusLabel || ''));
+                pill.style.cursor = 'pointer';
+                pill.addEventListener('click', function (ev) {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  boardEditingWorkspaceId = (boardEditingWorkspaceId === card.worktreeId) ? null : card.worktreeId;
+                  renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, true);
+                });
+              }
+              pill.style.display = 'inline-flex';
+              pill.style.alignItems = 'center';
+              pill.style.gap = '5px';
+              pill.style.border = 'none';
+              pill.style.borderRadius = '999px';
+              pill.style.padding = '3px 8px';
+              pill.style.fontSize = '11px';
+              pill.style.fontWeight = '500';
+              pill.style.color = 'inherit';
+              pill.style.background = dark ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.06)';
+              var sdot = document.createElement('span');
+              sdot.style.width = '6px';
+              sdot.style.height = '6px';
+              sdot.style.borderRadius = '999px';
+              sdot.style.background = workspaceStatusColor(card.statusColor, dark);
+              pill.appendChild(sdot);
+              var slbl = document.createElement('span');
+              slbl.textContent = String(card.statusLabel || '') + (card.canEditStatus ? ' ▾' : '');
+              pill.appendChild(slbl);
+              foot.appendChild(pill);
+              box.appendChild(foot);
+
+              if (card.canEditStatus && boardEditingWorkspaceId === card.worktreeId) {
+                var menu = document.createElement('div');
+                menu.setAttribute('data-orca-workspace-status-menu', String(card.worktreeId || ''));
+                menu.style.display = 'flex';
+                menu.style.flexWrap = 'wrap';
+                menu.style.gap = '5px';
+                menu.style.paddingTop = '5px';
+                menu.style.borderTop = dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)';
+                for (var s = 0; s < statuses.length; s++) {
+                  (function (opt) {
+                    var isCur = opt.id === card.statusId;
+                    var chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.setAttribute('data-orca-workspace-status-opt', String(opt.id || ''));
+                    chip.style.display = 'inline-flex';
+                    chip.style.alignItems = 'center';
+                    chip.style.gap = '4px';
+                    chip.style.padding = '3px 7px';
+                    chip.style.borderRadius = '999px';
+                    chip.style.fontSize = '11px';
+                    chip.style.cursor = 'pointer';
+                    chip.style.color = 'inherit';
+                    chip.style.background = isCur ? (dark ? 'rgba(10,132,255,0.22)' : 'rgba(0,122,255,0.14)') : (dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)');
+                    chip.style.border = isCur ? '1px solid #0a84ff' : (dark ? '1px solid rgba(255,255,255,0.10)' : '1px solid rgba(0,0,0,0.10)');
+                    var odot = document.createElement('span');
+                    odot.style.width = '6px';
+                    odot.style.height = '6px';
+                    odot.style.borderRadius = '999px';
+                    odot.style.background = workspaceStatusColor(opt.color, dark);
+                    chip.appendChild(odot);
+                    var olbl = document.createElement('span');
+                    olbl.textContent = String(opt.label || opt.id);
+                    chip.appendChild(olbl);
+                    chip.addEventListener('click', function (ev) {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      boardEditingWorkspaceId = null;
+                      if (!isCur) {
+                        postEvent({
+                          action: 'setWorkspaceStatus',
+                          worktreeId: String(card.worktreeId || ''),
+                          workspaceStatus: String(opt.id || '')
+                        });
+                      } else {
+                        renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, true);
+                      }
+                    });
+                    menu.appendChild(chip);
+                  })(statuses[s]);
+                }
+                box.appendChild(menu);
+              }
+
+              list.appendChild(box);
+            })(cards[i]);
+          }
+        }
+        sec.appendChild(list);
+        return sec;
+      }
+
+      if (isWide) {
+        var grid = document.createElement('div');
+        grid.style.flex = '1 1 auto';
+        grid.style.minHeight = '0';
+        grid.style.display = 'flex';
+        grid.style.gap = '8px';
+        grid.style.padding = '10px';
+        grid.style.overflowX = 'auto';
+        for (var c = 0; c < cols.length; c++) {
+          grid.appendChild(buildWsCol(cols[c]));
+        }
+        container.appendChild(grid);
+      } else {
+        var tabs = document.createElement('div');
+        tabs.style.display = 'flex';
+        tabs.style.gap = '5px';
+        tabs.style.padding = '8px 10px 0 10px';
+        tabs.style.overflowX = 'auto';
+        for (var t = 0; t < cols.length; t++) {
+          (function (col) {
+            var active = col.status.id === boardNarrowWorkspaceStatusId;
+            var tb = document.createElement('button');
+            tb.type = 'button';
+            tb.style.flexShrink = '0';
+            tb.style.border = active ? (dark ? '1px solid rgba(255,255,255,0.16)' : '1px solid rgba(0,0,0,0.14)') : 'none';
+            tb.style.borderRadius = '8px';
+            tb.style.padding = '5px 8px';
+            tb.style.fontSize = '11px';
+            tb.style.fontWeight = active ? '600' : '500';
+            tb.style.background = active ? (dark ? 'rgba(255,255,255,0.10)' : '#ffffff') : (dark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)');
+            tb.style.color = 'inherit';
+            tb.style.cursor = 'pointer';
+            tb.textContent = String(col.status.label || col.status.id) + ' ' + String((col.cards || []).length);
+            tb.addEventListener('click', function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              boardNarrowWorkspaceStatusId = col.status.id;
+              renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, true);
+            });
+            tabs.appendChild(tb);
+          })(cols[t]);
+        }
+        container.appendChild(tabs);
+        var activeCol = cols[0];
+        for (var k = 0; k < cols.length; k++) {
+          if (cols[k].status.id === boardNarrowWorkspaceStatusId) { activeCol = cols[k]; break; }
+        }
+        var wrap = document.createElement('div');
+        wrap.style.flex = '1 1 auto';
+        wrap.style.minHeight = '0';
+        wrap.style.display = 'flex';
+        wrap.style.padding = '8px 10px 10px 10px';
+        if (activeCol) wrap.appendChild(buildWsCol(activeCol));
+        container.appendChild(wrap);
+      }
+    }
+
+    function renderDashboardModal(summary, workspaceBoard, forceRedraw) {
+      if (!dashboardModalOpen) {
+        var oldBd = document.getElementById('orca-compat-dashboard-backdrop');
+        if (oldBd && oldBd.parentElement) oldBd.parentElement.removeChild(oldBd);
+        var oldM = document.getElementById('orca-compat-dashboard-modal');
+        if (oldM && oldM.parentElement) oldM.parentElement.removeChild(oldM);
+        return;
+      }
+      var dark = isDarkTheme();
+      var isWide = (window.innerWidth || 1024) >= 700;
+      var bd = document.getElementById('orca-compat-dashboard-backdrop');
+      if (!bd) {
+        bd = document.createElement('div');
+        bd.id = 'orca-compat-dashboard-backdrop';
+        bd.style.position = 'fixed';
+        bd.style.inset = '0';
+        bd.style.zIndex = '2147483002';
+        bd.style.background = 'rgba(0,0,0,0.34)';
+        bd.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeDashboardModal();
+        });
+        document.body.appendChild(bd);
+      }
+
+      var modal = document.getElementById('orca-compat-dashboard-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'orca-compat-dashboard-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.style.position = 'fixed';
+        modal.style.left = '50%';
+        modal.style.top = '50%';
+        modal.style.transform = 'translate(-50%, -50%)';
+        modal.style.width = isWide ? 'min(980px, calc(100vw - 32px))' : 'calc(100vw - 24px)';
+        modal.style.height = 'min(78vh, 640px)';
+        modal.style.zIndex = '2147483003';
+        modal.style.borderRadius = '16px';
+        modal.style.display = 'flex';
+        modal.style.flexDirection = 'column';
+        modal.style.overflow = 'hidden';
+        modal.style.boxShadow = '0 14px 38px rgba(0,0,0,0.28)';
+        modal.style.boxSizing = 'border-box';
+        document.body.appendChild(modal);
+      }
+      modal.style.width = isWide ? 'min(980px, calc(100vw - 32px))' : 'calc(100vw - 24px)';
+      modal.style.background = dark ? '#1c1c1e' : '#f8f8fa';
+      modal.style.border = dark ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(0,0,0,0.10)';
+      modal.style.color = dark ? '#f2f2f7' : '#1c1c1e';
+
+      var sig = JSON.stringify(summary) + '|' + JSON.stringify(workspaceBoard) + '|' + boardActiveTab + '|' + boardNarrowAgentBucket + '|' + boardNarrowWorkspaceStatusId + '|' + String(boardEditingWorkspaceId || '') + '|' + (isWide ? 'w' : 'n') + '|' + (dark ? 'd' : 'l');
+      if (!forceRedraw && modal.getAttribute('data-board-sig') === sig) return;
+      modal.setAttribute('data-board-sig', sig);
+      modal.textContent = '';
+
+      var header = document.createElement('div');
+      header.style.display = 'flex';
+      header.style.alignItems = 'center';
+      header.style.justifyContent = 'space-between';
+      header.style.gap = '10px';
+      header.style.padding = '10px 14px';
+      header.style.borderBottom = dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)';
+      header.style.flexShrink = '0';
+
+      var segWrap = document.createElement('div');
+      segWrap.id = 'orca-compat-board-tabs';
+      segWrap.style.display = 'inline-flex';
+      segWrap.style.alignItems = 'center';
+      segWrap.style.gap = '4px';
+      segWrap.style.padding = '3px';
+      segWrap.style.borderRadius = '10px';
+      segWrap.style.background = dark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
+
+      function makeHeaderTab(id, tabKey, label, count) {
+        var active = boardActiveTab === tabKey;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.id = id;
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+        b.style.border = 'none';
+        b.style.borderRadius = '8px';
+        b.style.padding = '5px 10px';
+        b.style.fontSize = '13px';
+        b.style.fontWeight = active ? '600' : '500';
+        b.style.cursor = 'pointer';
+        b.style.display = 'inline-flex';
+        b.style.alignItems = 'center';
+        b.style.gap = '6px';
+        b.style.color = active ? (dark ? '#ffffff' : '#1c1c1e') : (dark ? '#aeaeb2' : '#636366');
+        b.style.background = active ? (dark ? 'rgba(255,255,255,0.14)' : '#ffffff') : 'transparent';
+        var lbl = document.createElement('span');
+        lbl.textContent = label;
+        b.appendChild(lbl);
+        var pill = document.createElement('span');
+        pill.style.fontSize = '11px';
+        pill.style.fontWeight = '600';
+        pill.style.padding = '1px 6px';
+        pill.style.borderRadius = '999px';
+        pill.style.fontVariantNumeric = 'tabular-nums';
+        pill.style.background = dark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.07)';
+        pill.textContent = String(count || 0);
+        b.appendChild(pill);
+        b.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          boardActiveTab = tabKey;
+          boardEditingWorkspaceId = null;
+          renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, true);
+        });
+        return b;
+      }
+
+      segWrap.appendChild(
+        makeHeaderTab(
+          'orca-compat-board-tab-agents',
+          'agents',
+          (activeConfig && activeConfig.dashboardAgentsTabLabel) || '智能体',
+          summary && summary.totalCount
+        )
+      );
+      segWrap.appendChild(
+        makeHeaderTab(
+          'orca-compat-board-tab-workspaces',
+          'workspaces',
+          (activeConfig && activeConfig.dashboardWorkspacesTabLabel) || '工作区板',
+          workspaceBoard && workspaceBoard.totalCount
+        )
+      );
+      header.appendChild(segWrap);
+
+      var actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.alignItems = 'center';
+      actions.style.gap = '6px';
+
+      var refBtn = document.createElement('button');
+      refBtn.type = 'button';
+      refBtn.id = 'orca-compat-dashboard-refresh';
+      refBtn.setAttribute('aria-label', (activeConfig && activeConfig.dashboardRefreshLabel) || '刷新');
+      refBtn.style.border = 'none';
+      refBtn.style.background = 'transparent';
+      refBtn.style.cursor = 'pointer';
+      refBtn.style.padding = '5px';
+      refBtn.style.display = 'inline-flex';
+      refBtn.appendChild(makeRefreshSvg(15, dark ? '#aeaeb2' : '#636366'));
+      refBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        triggerRefreshSpin(refBtn);
+        postEvent({ action: 'refreshDashboard' });
+      });
+      actions.appendChild(refBtn);
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.id = 'orca-compat-dashboard-close';
+      closeBtn.setAttribute('aria-label', (activeConfig && activeConfig.dashboardCloseLabel) || '关闭');
+      closeBtn.style.border = 'none';
+      closeBtn.style.background = 'transparent';
+      closeBtn.style.color = dark ? '#aeaeb2' : '#636366';
+      closeBtn.style.fontSize = '18px';
+      closeBtn.style.lineHeight = '1';
+      closeBtn.style.cursor = 'pointer';
+      closeBtn.style.padding = '3px 7px';
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeDashboardModal();
+      });
+      actions.appendChild(closeBtn);
+      header.appendChild(actions);
+      modal.appendChild(header);
+
+      if (boardActiveTab === 'workspaces') {
+        renderWorkspaceBoardColumns(modal, workspaceBoard, isWide, dark);
+      } else {
+        renderAgentBoardColumns(modal, summary, isWide, dark);
+      }
+    }
+
+    function syncDashboardButton(bar) {
+      if (!bar || !bar.parentElement) return;
+      var dark = isDarkTheme();
+      var summary = parseJsonSafe(activeConfig && activeConfig.dashboardJson, {
+        totalCount: 0,
+        counts: { 'needs-you': 0, working: 0, done: 0, idle: 0 },
+        indicator: 'none',
+        columns: []
+      });
+      var wsBoard = parseJsonSafe(activeConfig && activeConfig.workspaceBoardJson, {
+        totalCount: 0,
+        statuses: [],
+        columns: []
+      });
+      lastDashboardSummary = summary;
+      lastWorkspaceBoard = wsBoard;
+
+      var btn = document.getElementById('orca-compat-dashboard-btn');
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'orca-compat-dashboard-btn';
+        btn.setAttribute('data-orca-compat-quota', '1');
+        btn.style.position = 'relative';
+        btn.style.width = '36px';
+        btn.style.height = '36px';
+        btn.style.flexShrink = '0';
+        btn.style.borderRadius = '999px';
+        btn.style.display = 'inline-flex';
+        btn.style.alignItems = 'center';
+        btn.style.justifyContent = 'center';
+        btn.style.cursor = 'pointer';
+        btn.style.boxSizing = 'border-box';
+        btn.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeQuotaPopover();
+          dashboardModalOpen = !dashboardModalOpen;
+          if (dashboardModalOpen) {
+            postEvent({ action: 'refreshDashboard' });
+          }
+          renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, true);
+        });
+      }
+      btn.setAttribute('aria-label', (activeConfig && activeConfig.dashboardOpenLabel) || '看板（智能体 / 工作区板）');
+      btn.style.background = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.045)';
+      btn.style.border = dark ? '1px solid rgba(255,255,255,0.10)' : '1px solid rgba(0,0,0,0.09)';
+
+      var indicator = summary && summary.indicator ? String(summary.indicator) : 'none';
+      var btnSig = indicator + '|' + (dark ? 'd' : 'l');
+      if (btn.getAttribute('data-dash-sig') !== btnSig) {
+        btn.setAttribute('data-dash-sig', btnSig);
+        btn.textContent = '';
+        btn.appendChild(makeKanbanSvg(16, dark ? '#f2f2f7' : '#1c1c1e'));
+        if (indicator !== 'none') {
+          var dot = document.createElement('span');
+          dot.id = 'orca-compat-dashboard-dot';
+          dot.setAttribute('data-indicator', indicator);
+          dot.style.position = 'absolute';
+          dot.style.top = '4px';
+          dot.style.right = '4px';
+          dot.style.width = '7px';
+          dot.style.height = '7px';
+          dot.style.borderRadius = '999px';
+          dot.style.background = indicator === 'needs-you' ? '#ff9500' : '#0a84ff';
+          dot.style.border = dark ? '1.5px solid #1c1c1e' : '1.5px solid #f2f2f7';
+          btn.appendChild(dot);
+        }
+      }
+      if (btn.parentElement !== bar.parentElement || bar.nextSibling !== btn) {
+        bar.parentElement.insertBefore(btn, bar.nextSibling);
+      }
+      renderDashboardModal(lastDashboardSummary, lastWorkspaceBoard, false);
+    }
+
     function syncSidebarQuotaBar() {
       if (!activeConfig || activeConfig.enabled !== '1') return;
       var summary = parseJsonSafe(activeConfig.quotaJson, { providers: [] });
@@ -776,6 +1670,7 @@ enum MobileWebShellBuild8Compat {
       var hiddenPill = document.querySelector('[data-orca-compat-hidden-search="1"]');
       if (existingBar && existingBar.isConnected && hiddenPill && hiddenPill.isConnected) {
         renderQuotaBarContent(existingBar, summary);
+        syncDashboardButton(existingBar);
         return;
       }
 
@@ -789,9 +1684,9 @@ enum MobileWebShellBuild8Compat {
       bar.setAttribute('data-orca-compat-quota', '1');
       bar.style.flex = '1 1 auto';
       bar.style.minWidth = '0';
-      bar.style.height = '40px';
+      bar.style.height = '36px';
       bar.style.borderRadius = '999px';
-      bar.style.padding = '0 4px 0 4px';
+      bar.style.padding = '0 3px 0 4px';
       bar.style.display = 'flex';
       bar.style.alignItems = 'center';
       bar.style.gap = '2px';
@@ -799,6 +1694,7 @@ enum MobileWebShellBuild8Compat {
       bar.style.boxSizing = 'border-box';
       renderQuotaBarContent(bar, summary);
       found.pill.parentElement.insertBefore(bar, found.pill.nextSibling);
+      syncDashboardButton(bar);
     }
 
     // -------------------------------------------------------------------------
@@ -1105,6 +2001,10 @@ enum MobileWebShellBuild8Compat {
     }
 
     function dismissOpenOverlayAndRefocus() {
+      if (closeDashboardModal()) {
+        setTimeout(focusChatComposer, 60);
+        return true;
+      }
       if (closeQuotaPopover()) {
         setTimeout(focusChatComposer, 60);
         return true;
@@ -1162,7 +2062,11 @@ enum MobileWebShellBuild8Compat {
       for (var i = 0; i < buttons.length; i++) {
         var btn = buttons[i];
         if (!isVisibleElement(btn) || isInsideModalOrSheet(btn)) continue;
-        if (btn.closest('#orca-compat-quota-bar')) continue;
+        if (
+          btn.closest('#orca-compat-quota-bar') ||
+          btn.closest('#orca-compat-dashboard-btn') ||
+          btn.closest('#orca-compat-dashboard-modal')
+        ) continue;
         var r = btn.getBoundingClientRect();
         if (r.left < maxLeft && r.width >= 140 && r.height >= 34 && r.height <= 96 && r.top >= 44 && r.bottom <= (window.innerHeight || 768) - 52) {
           rows.push(btn);

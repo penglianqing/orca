@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
-import { Gauge, RefreshCw, type LucideIcon } from 'lucide-react-native'
+import { Gauge, Kanban, RefreshCw, type LucideIcon } from 'lucide-react-native'
 import { MobileAgentIcon } from '../components/icons/MobileAgentIcon'
+import { AgentDashboardModal } from '../dashboard/AgentDashboardModal'
+import type { AgentDashboardCard, AgentDashboardSummary } from '../dashboard/agent-dashboard-model'
+import type { WorkspaceBoardCard, WorkspaceBoardSummary } from '../dashboard/workspace-board-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { pressedStyle, radii, spacing, type MobilePalette } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
@@ -15,6 +18,16 @@ export type SidebarQuotaBarButton = {
   onPress: () => void
   disabled?: boolean
   badge?: number
+}
+
+export type SidebarQuotaBarDashboard = {
+  summary: AgentDashboardSummary
+  workspaceBoard?: WorkspaceBoardSummary
+  refreshing?: boolean
+  onRefresh?: () => void
+  onSelectCard: (card: AgentDashboardCard) => void
+  onSelectWorkspace?: (card: WorkspaceBoardCard) => void
+  onChangeWorkspaceStatus?: (card: WorkspaceBoardCard, nextStatusId: string) => void
 }
 
 const MAX_COLLAPSED_PROVIDERS = 2
@@ -40,6 +53,7 @@ export function SidebarQuotaBar({
   refreshing,
   connected,
   onRefresh,
+  dashboard,
   leading,
   primary,
   bottomInset = 0,
@@ -50,6 +64,7 @@ export function SidebarQuotaBar({
   refreshing: boolean
   connected: boolean
   onRefresh: () => void
+  dashboard?: SidebarQuotaBarDashboard
   leading?: SidebarQuotaBarButton
   primary?: SidebarQuotaBarButton
   bottomInset?: number
@@ -60,6 +75,7 @@ export function SidebarQuotaBar({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const [detailOpen, setDetailOpen] = useState(false)
+  const [dashboardOpen, setDashboardOpen] = useState(false)
 
   if (hidden) {
     return null
@@ -156,10 +172,39 @@ export function SidebarQuotaBar({
             {refreshing ? (
               <ActivityIndicator size="small" color={colors.textMuted} />
             ) : (
-              <RefreshCw size={13} color={colors.textMuted} strokeWidth={2} />
+              <RefreshCw size={12.5} color={colors.textMuted} strokeWidth={2} />
             )}
           </Pressable>
         </View>
+
+        {dashboard ? (
+          <Pressable
+            testID="sidebar-agent-dashboard-button"
+            accessibilityRole="button"
+            accessibilityLabel={t('agentDashboard.openLabel', 'Agent Dashboard')}
+            onPress={() => {
+              setDetailOpen(false)
+              setDashboardOpen((open) => !open)
+            }}
+            style={({ pressed }) => [styles.roundButton, pressed && pressedStyle]}
+          >
+            <Kanban size={17} color={colors.textPrimary} strokeWidth={1.9} />
+            {dashboard.summary.indicator !== 'none' ? (
+              <View
+                testID={`sidebar-agent-dashboard-dot:${dashboard.summary.indicator}`}
+                style={[
+                  styles.statusDot,
+                  {
+                    backgroundColor:
+                      dashboard.summary.indicator === 'needs-you'
+                        ? colors.statusAmber
+                        : colors.accentBlue
+                  }
+                ]}
+              />
+            ) : null}
+          </Pressable>
+        ) : null}
 
         {primary ? (
           <Pressable
@@ -173,7 +218,7 @@ export function SidebarQuotaBar({
               pressed && pressedStyle
             ]}
           >
-            <primary.icon size={19} color={colors.textPrimary} strokeWidth={2} />
+            <primary.icon size={18} color={colors.textPrimary} strokeWidth={2} />
           </Pressable>
         ) : null}
       </View>
@@ -186,6 +231,21 @@ export function SidebarQuotaBar({
         onRefresh={onRefresh}
         onClose={() => setDetailOpen(false)}
       />
+
+      {dashboard ? (
+        <AgentDashboardModal
+          visible={dashboardOpen}
+          summary={dashboard.summary}
+          workspaceBoard={dashboard.workspaceBoard}
+          refreshing={dashboard.refreshing === true}
+          connected={connected}
+          onRefresh={dashboard.onRefresh}
+          onSelectCard={dashboard.onSelectCard}
+          onSelectWorkspace={dashboard.onSelectWorkspace}
+          onChangeWorkspaceStatus={dashboard.onChangeWorkspaceStatus}
+          onClose={() => setDashboardOpen(false)}
+        />
+      ) : null}
     </>
   )
 }
@@ -198,16 +258,16 @@ const stylesSheet = themedStyleSheet((colors) => ({
     bottom: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
+    gap: 6,
+    paddingHorizontal: 10,
     paddingTop: spacing.sm,
     backgroundColor: colors.bgBase,
     borderTopWidth: 0.5,
     borderTopColor: colors.borderSubtle
   },
   roundButton: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     flexShrink: 0,
     borderRadius: radii.pill,
     backgroundColor: colors.bgRaised,
@@ -215,6 +275,16 @@ const stylesSheet = themedStyleSheet((colors) => ({
     borderColor: colors.borderSubtle,
     alignItems: 'center',
     justifyContent: 'center'
+  },
+  statusDot: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1.5,
+    borderColor: colors.bgRaised
   },
   disabled: {
     opacity: 0.45
@@ -239,15 +309,15 @@ const stylesSheet = themedStyleSheet((colors) => ({
   quotaPill: {
     flex: 1,
     minWidth: 0,
-    height: 40,
+    height: 36,
     borderRadius: radii.pill,
     backgroundColor: colors.bgRaised,
     borderWidth: 0.5,
     borderColor: colors.borderSubtle,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 10,
-    paddingRight: 4,
+    paddingLeft: 8,
+    paddingRight: 3,
     overflow: 'hidden'
   },
   quotaTrigger: {
@@ -262,24 +332,24 @@ const stylesSheet = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5
+    gap: 4
   },
   emptyText: {
     color: colors.textMuted,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '500'
   },
   metricsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 7,
     minWidth: 0
   },
   providerChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
     flexShrink: 0
   },
   metricText: {
@@ -287,23 +357,23 @@ const stylesSheet = themedStyleSheet((colors) => ({
     includeFontPadding: false
   },
   pctNumber: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '600',
     fontVariant: ['tabular-nums']
   },
   pctUnit: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '500',
     opacity: 0.72
   },
   windowTag: {
     color: colors.textMuted,
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '500'
   },
   refreshButton: {
-    width: 28,
-    height: 28,
+    width: 24,
+    height: 24,
     flexShrink: 0,
     borderRadius: radii.pill,
     alignItems: 'center',

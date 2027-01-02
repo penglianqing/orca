@@ -139,6 +139,115 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
     quotaOpenDetailsLabel: '查看配额详情',
     quotaCloseLabel: '关闭',
     quotaResetsInTemplate: '{{time}}后重置',
+    dashboardJson: JSON.stringify({
+      updatedAt: 1700000000000,
+      totalCount: 2,
+      counts: { 'needs-you': 1, working: 1, done: 0, idle: 0 },
+      indicator: 'needs-you',
+      columns: [
+        {
+          bucket: 'needs-you',
+          cards: [
+            {
+              id: 'h1:wt-bot:structured-agent-session-s1:main',
+              hostId: 'h1',
+              worktreeId: 'wt-bot',
+              paneKey: 'structured-agent-session-s1:main',
+              sessionId: 's1',
+              workspaceName: 'Ops Bot',
+              title: 'Approve deploy',
+              statusText: 'Waiting for input',
+              bucket: 'needs-you',
+              dotState: 'waiting',
+              isFailed: false,
+              unread: true,
+              timeAt: 1700000000000,
+              ageLabel: '2m',
+              agentType: 'claude',
+              isBot: true
+            }
+          ]
+        },
+        {
+          bucket: 'working',
+          cards: [
+            {
+              id: 'h1:wt-app:structured-agent-session-s2:main',
+              hostId: 'h1',
+              worktreeId: 'wt-app',
+              paneKey: 'structured-agent-session-s2:main',
+              sessionId: 's2',
+              workspaceName: 'feature-ui',
+              title: 'Running tests',
+              statusText: 'Working',
+              bucket: 'working',
+              dotState: 'working',
+              isFailed: false,
+              unread: false,
+              timeAt: 1700000000000,
+              ageLabel: '1m',
+              agentType: 'codex',
+              isBot: false
+            }
+          ]
+        },
+        { bucket: 'done', cards: [] },
+        { bucket: 'idle', cards: [] }
+      ]
+    }),
+    workspaceBoardJson: JSON.stringify({
+      updatedAt: 1700000000000,
+      totalCount: 1,
+      statuses: [
+        { id: 'todo', label: '待办', color: 'neutral' },
+        { id: 'in-progress', label: '进行中', color: 'conductor-progress' },
+        { id: 'in-review', label: '评审中', color: 'conductor-review' },
+        { id: 'completed', label: '完成', color: 'conductor-done' }
+      ],
+      columns: [
+        {
+          status: { id: 'todo', label: '待办', color: 'neutral' },
+          cards: [
+            {
+              id: 'h1:wt-app',
+              hostId: 'h1',
+              worktreeId: 'wt-app',
+              displayName: 'feature-ui',
+              repo: 'orca',
+              branch: 'feat/ui',
+              statusId: 'todo',
+              statusLabel: '待办',
+              statusColor: 'neutral',
+              canEditStatus: true,
+              unread: false,
+              timeAt: 1700000000000,
+              ageLabel: '5m',
+              activeSummary: '工作中',
+              hasNeedsYou: false,
+              hasWorking: true
+            }
+          ]
+        },
+        { status: { id: 'in-progress', label: '进行中', color: 'conductor-progress' }, cards: [] },
+        { status: { id: 'in-review', label: '评审中', color: 'conductor-review' }, cards: [] },
+        { status: { id: 'completed', label: '完成', color: 'conductor-done' }, cards: [] }
+      ]
+    }),
+    dashboardTitleLabel: '智能体仪表盘',
+    dashboardOpenLabel: '看板（智能体 / 工作区板）',
+    dashboardRefreshLabel: '刷新',
+    dashboardCloseLabel: '关闭',
+    dashboardEmptyLabel: '暂无智能体',
+    dashboardWorkspaceEmptyLabel: '暂无工作区',
+    dashboardBucketEmptyLabel: '暂无',
+    dashboardFailedBadgeLabel: '失败',
+    dashboardChangeStatusLabel: '更改状态',
+    dashboardAgentsTabLabel: '智能体',
+    dashboardWorkspacesTabLabel: '工作区板',
+    dashboardNeedsYouLabel: '需要你',
+    dashboardWorkingLabel: '工作中',
+    dashboardDoneLabel: '已完成',
+    dashboardIdleLabel: '空闲',
     contextTitleLabel: '上下文',
     compactLabel: '压缩',
     compactingLabel: '压缩中…',
@@ -249,6 +358,62 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     expect(doc.getElementById('orca-compat-quota-popover')).not.toBeNull()
     doc.getElementById('orca-compat-quota-backdrop')!.click()
     expect(doc.getElementById('orca-compat-quota-popover')).toBeNull()
+
+    // Build 9 Option B: Single board entry button beside quota bar + dual-tab modal (Agents | Workspace board)
+    const boardBtn = doc.getElementById('orca-compat-dashboard-btn')!
+    expect(boardBtn).not.toBeNull()
+    expect(doc.getElementById('orca-compat-dashboard-dot')?.getAttribute('data-indicator')).toBe(
+      'needs-you'
+    )
+    boardBtn.click()
+    expect(posted).toContainEqual({ action: 'refreshDashboard' })
+
+    const boardModal = doc.getElementById('orca-compat-dashboard-modal')!
+    expect(boardModal).not.toBeNull()
+    // Default tab: Agents 4 columns
+    expect(boardModal.querySelectorAll('[data-orca-dashboard-column]').length).toBe(4)
+    expect(boardModal.textContent).toContain('Ops Bot')
+
+    // Switch to Workspace board tab
+    doc.getElementById('orca-compat-board-tab-workspaces')!.click()
+    expect(boardModal.querySelectorAll('[data-orca-workspace-column]').length).toBe(4)
+    expect(boardModal.textContent).toContain('feature-ui')
+
+    // Change workspace status via inline status chips
+    const statusBtn = boardModal.querySelector(
+      '[data-orca-workspace-status-btn="wt-app"]'
+    ) as HTMLButtonElement
+    statusBtn.click()
+    const optBtn = boardModal.querySelector(
+      '[data-orca-workspace-status-opt="in-progress"]'
+    ) as HTMLButtonElement
+    optBtn.click()
+    expect(posted).toContainEqual({
+      action: 'setWorkspaceStatus',
+      worktreeId: 'wt-app',
+      workspaceStatus: 'in-progress'
+    })
+
+    // Click workspace card opens workspace & closes board modal
+    const openWsBtn = boardModal.querySelector(
+      '[data-orca-workspace-open="wt-app"]'
+    ) as HTMLButtonElement
+    openWsBtn.click()
+    expect(posted).toContainEqual({ action: 'openWorkspaceCard', worktreeId: 'wt-app' })
+    expect(doc.getElementById('orca-compat-dashboard-modal')).toBeNull()
+
+    // Reopen, click Agent card -> posts openDashboardCard & closes modal
+    boardBtn.click()
+    doc.getElementById('orca-compat-board-tab-agents')!.click()
+    const agentCard = doc.querySelector('[data-orca-dashboard-card]') as HTMLButtonElement
+    agentCard.click()
+    expect(posted).toContainEqual({
+      action: 'openDashboardCard',
+      worktreeId: 'wt-bot',
+      paneKey: 'structured-agent-session-s1:main',
+      sessionId: 's1'
+    })
+    expect(doc.getElementById('orca-compat-dashboard-modal')).toBeNull()
   })
 
   it('P0-5: renders always-visible context usage + current model + /compact button with model picker click and compacting state', () => {

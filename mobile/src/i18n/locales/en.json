@@ -11170,5 +11170,27 @@
     "remainingLabel": "Left",
     "remaining": "{{percent}}% left",
     "resetsIn": "resets {{time}}"
+  },
+  "agentDashboard": {
+    "title": "Agent Dashboard",
+    "openLabel": "Boards (Agents & Workspaces)",
+    "refresh": "Refresh",
+    "close": "Close",
+    "empty": "No agents",
+    "workspaceEmpty": "No workspaces",
+    "bucketEmpty": "None",
+    "failedBadge": "Failed",
+    "unreadBadge": "Unread",
+    "changeStatus": "Change status",
+    "tabs": {
+      "agents": "Agents",
+      "workspaces": "Workspace board"
+    },
+    "buckets": {
+      "needsYou": "Needs you",
+      "working": "Working",
+      "done": "Done",
+      "idle": "Idle"
+    }
   }
 }

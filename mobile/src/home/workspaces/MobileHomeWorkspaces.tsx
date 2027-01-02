@@ -7,6 +7,15 @@ import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
 import { openListedBotGroup } from '../../bots/listed-bot-group'
 import { MobileStateView } from '../../components/feedback/MobileStateView'
 import { useNow } from '../../hooks/use-now'
+import {
+  buildAgentDashboardFromWorktrees,
+  type AgentDashboardCard,
+  type DashboardWorktreeSource
+} from '../../dashboard/agent-dashboard-model'
+import {
+  buildWorkspaceBoardFromWorktrees,
+  type WorkspaceBoardCard
+} from '../../dashboard/workspace-board-model'
 import { selectCompactHostQuota } from '../../quota/compact-host-quota'
 import { SidebarQuotaBar } from '../../quota/SidebarQuotaBar'
 import { groupByChoices } from '../../host-screen/workspace-options/workspace-option-controls-copy'
@@ -281,6 +290,113 @@ export function MobileHomeWorkspaces(props: {
       .finally(() => setQuotaRefreshing(false))
   }, [quotaClient, quotaRefreshing])
 
+  const dashboardBotNames = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const bot of botRows) {
+      if (bot.kind === 'bot') {
+        map[botHomeWorktreeId(bot.bot)] = bot.bot.name
+      }
+    }
+    return map
+  }, [botRows])
+
+  const dashboardWorktreeSources = useMemo(() => {
+    const sources: DashboardWorktreeSource[] = []
+    for (const host of hosts) {
+      const info = worktreeInfo[host.id]
+      for (const row of info?.rows ?? []) {
+        sources.push({
+          ...row,
+          hostId: host.id
+        })
+      }
+    }
+    return sources
+  }, [hosts, worktreeInfo])
+
+  const dashboardSummary = useMemo(
+    () =>
+      buildAgentDashboardFromWorktrees({
+        defaultHostId: quotaHost?.id ?? hosts[0]?.id ?? '',
+        worktrees: dashboardWorktreeSources,
+        botNamesByWorktreeId: dashboardBotNames,
+        now: quotaNow,
+        t
+      }),
+    [dashboardBotNames, dashboardWorktreeSources, hosts, quotaHost?.id, quotaNow, t]
+  )
+
+  const workspaceBoardSummary = useMemo(
+    () =>
+      buildWorkspaceBoardFromWorktrees({
+        defaultHostId: quotaHost?.id ?? hosts[0]?.id ?? '',
+        worktrees: dashboardWorktreeSources,
+        workspaceStatuses: value.view.workspaceStatuses,
+        botNamesByWorktreeId: dashboardBotNames,
+        now: quotaNow,
+        t
+      }),
+    [
+      dashboardBotNames,
+      dashboardWorktreeSources,
+      hosts,
+      quotaHost?.id,
+      quotaNow,
+      t,
+      value.view.workspaceStatuses
+    ]
+  )
+
+  const openDashboardCard = useCallback(
+    (card: AgentDashboardCard) => {
+      openMobileSession({
+        hostId: card.hostId,
+        worktreeId: card.worktreeId,
+        name: card.workspaceName,
+        paneKey: card.paneKey
+      })
+    },
+    [openMobileSession]
+  )
+
+  const openWorkspaceCard = useCallback(
+    (card: WorkspaceBoardCard) => {
+      openMobileSession({
+        hostId: card.hostId,
+        worktreeId: card.worktreeId,
+        name: card.displayName
+      })
+    },
+    [openMobileSession]
+  )
+
+  const changeWorkspaceStatus = useCallback(
+    (card: WorkspaceBoardCard, nextStatusId: string) => {
+      const targetClient = data.allClients.find((entry) => entry.hostId === card.hostId)?.client
+      const matchedRow = worktreeInfo[card.hostId]?.rows?.find(
+        (r) => r.worktreeId === card.worktreeId
+      )
+      if (!targetClient || !matchedRow) {
+        return
+      }
+      const settle = onRowPatched(card.hostId, matchedRow, { workspaceStatus: nextStatusId })
+      void targetClient
+        .sendRequest('worktree.set', {
+          worktree: `id:${card.worktreeId}`,
+          workspaceStatus: nextStatusId
+        })
+        .then((reply) => {
+          settle(
+            reply.ok
+              ? { workspaceStatus: nextStatusId }
+              : { workspaceStatus: matchedRow.workspaceStatus }
+          )
+        })
+        .catch(() => settle({ workspaceStatus: matchedRow.workspaceStatus }))
+    },
+    [data.allClients, onRowPatched, worktreeInfo]
+  )
+
   return (
     <>
       <MobileHomeWorkspaceList
@@ -313,6 +429,13 @@ export function MobileHomeWorkspaces(props: {
           refreshing={quotaRefreshing}
           connected={quotaClient !== null}
           onRefresh={refreshQuota}
+          dashboard={{
+            summary: dashboardSummary,
+            workspaceBoard: workspaceBoardSummary,
+            onSelectCard: openDashboardCard,
+            onSelectWorkspace: openWorkspaceCard,
+            onChangeWorkspaceStatus: changeWorkspaceStatus
+          }}
           // The tab bar under it already keeps clear of the home indicator.
           bottomInset={0}
           leading={{

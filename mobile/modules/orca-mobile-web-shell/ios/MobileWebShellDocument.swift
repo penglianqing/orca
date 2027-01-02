@@ -598,6 +598,38 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
       ])
     case "refreshQuota":
       sink?.documentCompatBuild8Event(["action": "refreshQuota"])
+    case "refreshDashboard":
+      sink?.documentCompatBuild8Event(["action": "refreshDashboard"])
+    case "openDashboardCard":
+      let worktreeId = (dict["worktreeId"] as? String) ?? ""
+      let paneKey = (dict["paneKey"] as? String) ?? ""
+      let sessionId = (dict["sessionId"] as? String) ?? ""
+      if !worktreeId.isEmpty {
+        sink?.documentCompatBuild8Event([
+          "action": "openDashboardCard",
+          "worktreeId": worktreeId,
+          "paneKey": paneKey,
+          "sessionId": sessionId,
+        ])
+      }
+    case "openWorkspaceCard":
+      let worktreeId = (dict["worktreeId"] as? String) ?? ""
+      if !worktreeId.isEmpty {
+        sink?.documentCompatBuild8Event([
+          "action": "openWorkspaceCard",
+          "worktreeId": worktreeId,
+        ])
+      }
+    case "setWorkspaceStatus":
+      let worktreeId = (dict["worktreeId"] as? String) ?? ""
+      let workspaceStatus = (dict["workspaceStatus"] as? String) ?? ""
+      if !worktreeId.isEmpty && !workspaceStatus.isEmpty {
+        sink?.documentCompatBuild8Event([
+          "action": "setWorkspaceStatus",
+          "worktreeId": worktreeId,
+          "workspaceStatus": workspaceStatus,
+        ])
+      }
     case "requestCompact":
       let sessionId = (dict["sessionId"] as? String) ?? ""
       sink?.documentCompatBuild8Event([

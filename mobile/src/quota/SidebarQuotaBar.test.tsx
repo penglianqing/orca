@@ -14,11 +14,17 @@ vi.mock('react-native', () => ({
   ScrollView: (props: Record<string, unknown>) => createElement('ScrollView', props),
   StyleSheet: { create: <T,>(s: T): T => s, hairlineWidth: 0.5 },
   Text: (props: Record<string, unknown>) => createElement('Text', props),
-  View: (props: Record<string, unknown>) => createElement('View', props)
+  View: (props: Record<string, unknown>) => createElement('View', props),
+  useWindowDimensions: () => ({ width: 1024, height: 768 })
 }))
 
 vi.mock('lucide-react-native', () => ({
+  AlertTriangle: (props: Record<string, unknown>) => createElement('AlertTriangle', props),
+  ChevronDown: (props: Record<string, unknown>) => createElement('ChevronDown', props),
   Gauge: (props: Record<string, unknown>) => createElement('Gauge', props),
+  GitBranch: (props: Record<string, unknown>) => createElement('GitBranch', props),
+  Kanban: (props: Record<string, unknown>) => createElement('Kanban', props),
+  LayoutDashboard: (props: Record<string, unknown>) => createElement('LayoutDashboard', props),
   RefreshCw: (props: Record<string, unknown>) => createElement('RefreshCw', props),
   X: (props: Record<string, unknown>) => createElement('X', props)
 }))

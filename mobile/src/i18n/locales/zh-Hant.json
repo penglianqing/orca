@@ -11168,5 +11168,27 @@
     "remainingLabel": "剩餘",
     "remaining": "餘 {{percent}}%",
     "resetsIn": "{{time}}後重設"
+  },
+  "agentDashboard": {
+    "title": "智能體儀表板",
+    "openLabel": "看板（智能體 / 工作區板）",
+    "refresh": "重新整理",
+    "close": "關閉",
+    "empty": "暫無智能體",
+    "workspaceEmpty": "暫無工作區",
+    "bucketEmpty": "暫無",
+    "failedBadge": "失敗",
+    "unreadBadge": "未讀",
+    "changeStatus": "變更狀態",
+    "tabs": {
+      "agents": "智能體",
+      "workspaces": "工作區板"
+    },
+    "buckets": {
+      "needsYou": "需要你",
+      "working": "工作中",
+      "done": "已完成",
+      "idle": "空閒"
+    }
   }
 }

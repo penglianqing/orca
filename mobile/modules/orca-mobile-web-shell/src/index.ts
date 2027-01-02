@@ -129,12 +129,14 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
       text: string
     }>
   ) => void
-  // iPad Build 8 stock-bundle compat: bot home chat, hide other workspaces, unsaved draft close, quota bar, context+/compact, keyboard shortcuts.
+  // iPad Build 8/9 stock-bundle compat: bot home chat, hide other workspaces, unsaved draft close, quota bar, agent dashboard, context+model+/compact, keyboard shortcuts.
   compatBuild8Config?: {
     readonly enabled: '1' | '0'
     readonly colorScheme: 'dark' | 'light'
     readonly botHomeChatsJson: string
     readonly quotaJson: string
+    readonly dashboardJson: string
+    readonly workspaceBoardJson: string
     readonly contextJson: string
     readonly suppressCloseToastUntil: string
     readonly otherWorkspacesLabel: string
@@ -143,16 +145,40 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
     readonly hideSidebarLabel: string
     readonly dismissDrawerLabel: string
     readonly quotaTitleLabel: string
+    readonly quotaDetailTitleLabel: string
     readonly quotaEmptyLabel: string
     readonly quotaRefreshLabel: string
+    readonly quotaOpenDetailsLabel: string
+    readonly quotaCloseLabel: string
+    readonly quotaResetsInTemplate: string
+    readonly dashboardTitleLabel: string
+    readonly dashboardOpenLabel: string
+    readonly dashboardRefreshLabel: string
+    readonly dashboardCloseLabel: string
+    readonly dashboardEmptyLabel: string
+    readonly dashboardWorkspaceEmptyLabel: string
+    readonly dashboardBucketEmptyLabel: string
+    readonly dashboardFailedBadgeLabel: string
+    readonly dashboardChangeStatusLabel: string
+    readonly dashboardAgentsTabLabel: string
+    readonly dashboardWorkspacesTabLabel: string
+    readonly dashboardNeedsYouLabel: string
+    readonly dashboardWorkingLabel: string
+    readonly dashboardDoneLabel: string
+    readonly dashboardIdleLabel: string
     readonly contextTitleLabel: string
     readonly compactLabel: string
     readonly compactingLabel: string
+    readonly switchModelLabel: string
   } | null
   onCompatBuild8Event?: (
     event: NativeSyntheticEvent<
       | { action: 'sidebarRowClick'; kind: 'main' | 'child'; label?: string }
       | { action: 'refreshQuota' }
+      | { action: 'refreshDashboard' }
+      | { action: 'openDashboardCard'; worktreeId: string; paneKey?: string; sessionId?: string }
+      | { action: 'openWorkspaceCard'; worktreeId: string }
+      | { action: 'setWorkspaceStatus'; worktreeId: string; workspaceStatus: string }
       | { action: 'requestCompact'; sessionId?: string }
       | { action: 'shortcut'; shortcut: string; handledInDom?: boolean }
     >
