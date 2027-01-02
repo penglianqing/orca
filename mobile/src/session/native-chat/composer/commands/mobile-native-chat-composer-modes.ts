@@ -7,8 +7,53 @@ import type { MobileNativeChatContext } from './MobileNativeChatContextUsage'
 import type { MobileNativeChatSendIntent } from '../delivery/mobile-native-chat-send'
 import type { MobileNativeChatPlanSwitch } from '../attachments/MobileNativeChatComposerAttachButton'
 import { createNonSecureContextUuid } from '#shared/identifiers/non-secure-context-uuid'
+import { nativeChatModelPillLabel } from '#shared/native-chat/input/session-options/native-chat-session-option-labels'
+import type { Translate } from '../../../../i18n/mobile-i18n'
+import { mobileNativeChatSessionOptionSay } from '../../input/session-options/native-chat-session-option-copy'
+import {
+  mobileModelPillName,
+  mobileSessionOptionSummaryValue
+} from '../../input/session-options/mobile-native-chat-session-option-labels'
 
-/** The + sheet's Plan first switch and Set a goal (while goal mode is off), and the context line's /compact where the chat has it. */
+function resolveContextModelDisplay(
+  options: MobileNativeChatSessionOptionsController | undefined,
+  t: Translate | undefined
+): { modelLabel: string | null; canSwitchModel: boolean } {
+  if (!options || !t) {
+    return { modelLabel: null, canSwitchModel: false }
+  }
+  const model = options.snapshot.find((entry) => entry.category === 'model' || entry.id === 'model')
+  if (!model || model.kind.type !== 'select' || model.valueSource === 'unknown') {
+    return { modelLabel: null, canSwitchModel: false }
+  }
+  const currentId = model.fallbackModel ?? model.kind.currentValue
+  const matchedChoice = currentId
+    ? model.kind.choices.find((choice) => choice.value === currentId)
+    : undefined
+  if (!matchedChoice) {
+    return { modelLabel: null, canSwitchModel: model.settable }
+  }
+  const say = mobileNativeChatSessionOptionSay(t)
+  const rawName = mobileModelPillName(model, nativeChatModelPillLabel(model, say)).trim()
+  if (!rawName) {
+    return { modelLabel: null, canSwitchModel: model.settable }
+  }
+  const effort = options.snapshot.find((entry) => entry.id === 'effort')
+  const effortText =
+    effort && effort.valueSource !== 'unknown'
+      ? mobileSessionOptionSummaryValue(effort, t).trim()
+      : ''
+  const includeEffort =
+    effortText.length > 0 &&
+    !rawName.toLowerCase().includes(`(${effortText.toLowerCase()})`) &&
+    !rawName.toLowerCase().endsWith(` ${effortText.toLowerCase()}`)
+  return {
+    modelLabel: includeEffort ? `${rawName} (${effortText})` : rawName,
+    canSwitchModel: model.settable
+  }
+}
+
+/** The + sheet's Plan first switch and Set a goal (while goal mode is off), and the context line's /compact + model readout where the chat has them. */
 export function mobileNativeChatComposerModes(args: {
   options: MobileNativeChatSessionOptionsController | undefined
   structured: boolean
@@ -21,8 +66,10 @@ export function mobileNativeChatComposerModes(args: {
   contextUsage: NativeChatContextUsageSummary | null
   onSend: (text: string, intent?: MobileNativeChatSendIntent) => Promise<boolean>
   fieldRef: RefObject<TextInputInstance | null>
+  t?: Translate
+  onOpenModelPicker?: () => void
 }): { plan?: MobileNativeChatPlanSwitch; onGoal?: () => void; context: MobileNativeChatContext } {
-  const { options, goalMenu, fieldRef } = args
+  const { options, goalMenu, fieldRef, t, onOpenModelPicker } = args
   const mode = options?.snapshot.find((entry) => entry.id === 'interactionMode')
   const planOn = mode?.kind.type === 'select' && mode.kind.currentValue === 'plan'
   const offersPlan =
@@ -45,6 +92,11 @@ export function mobileNativeChatComposerModes(args: {
     !args.editing &&
     !args.offline &&
     options?.conversationCommands?.includes('compact') === true
+  const { modelLabel, canSwitchModel } = resolveContextModelDisplay(options, t)
+  const onPressModel =
+    !args.editing && !args.offline && canSwitchModel && onOpenModelPicker
+      ? onOpenModelPicker
+      : undefined
   return {
     ...(offersPlan
       ? {
@@ -65,6 +117,8 @@ export function mobileNativeChatComposerModes(args: {
       : {}),
     context: {
       usage: args.contextUsage,
+      modelLabel,
+      ...(onPressModel ? { onPressModel } : {}),
       ...(compacts
         ? {
             // Sent as a queued message is: its own text and no chips, never cleared from or returned to the draft.

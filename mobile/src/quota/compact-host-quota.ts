@@ -9,19 +9,41 @@ import {
   type AccountsSnapshot,
   type ProviderRateLimits
 } from '../accounts/accounts-snapshot'
-import { getProviderDisplayName } from '#shared/agent-usage/display/usage-provider-windows'
+import {
+  getProviderDisplayName,
+  WEEKLY_WINDOW_MINUTES
+} from '#shared/agent-usage/display/usage-provider-windows'
+import { clampUsedPercent } from '#shared/agent-usage/display/usage-percentage-display'
+import { isAntigravitySecondaryBucket } from '#shared/agent-usage/rate-limits/antigravity-usage-buckets'
+import { formatWindowLabel as formatSharedWindowLabel } from '#shared/agent-usage/rate-limits/rate-limit-window-label'
+import type { RateLimitWindow } from '#shared/agent-usage/rate-limits/rate-limit-types'
 import type { Translate } from '../i18n/mobile-i18n'
 
 export type CompactQuotaWindow = {
   readonly key: string
   readonly label: string
+  readonly fullLabel: string
   readonly remainingPercent: number
+  readonly usedPercent: number
+  readonly resetLabel: string | null
+  readonly windowTag: string
+  readonly isPrimary: boolean
+}
+
+export type CompactQuotaHeadline = {
+  readonly remainingPercent: number
+  readonly usedPercent: number
+  readonly windowTag: string
   readonly resetLabel: string | null
 }
 
 export type CompactQuotaProvider = {
   readonly id: string
+  readonly displayName: string
   readonly shortName: string
+  /** Desktop-aligned primary tightest window shown in the collapsed single-line pill (e.g. `78% 周`). */
+  readonly headline: CompactQuotaHeadline
+  /** Complete list of active windows & sub-model pools shown in the expanded detail popover. */
   readonly windows: readonly CompactQuotaWindow[]
 }
 
@@ -38,6 +60,9 @@ const PROVIDER_SHORT_NAMES: Record<string, string> = {
   cursor: 'Cursor',
   copilot: 'Copilot'
 }
+
+const FIVE_HOUR_MINUTES = 300
+const DAY_MINUTES = 1_440
 
 export function formatCompactResetCountdown(resetsAt: number | null, now: number): string | null {
   if (resetsAt === null || !Number.isFinite(resetsAt)) {
@@ -63,6 +88,26 @@ export function formatCompactResetCountdown(resetsAt: number | null, now: number
 function shortProviderLabel(provider: string): string {
   const key = provider.toLowerCase()
   return PROVIDER_SHORT_NAMES[key] ?? getProviderDisplayName(provider)
+}
+
+/** Ultra-short window unit matching desktop status bar (`5h`, `周`/`wk`, `1d`). */
+export function formatDesktopShortWindowTag(windowMinutes: number, t: Translate): string {
+  if (!Number.isFinite(windowMinutes) || windowMinutes <= 0) {
+    return ''
+  }
+  if (windowMinutes === WEEKLY_WINDOW_MINUTES) {
+    return t('sidebarQuota.weekShort', 'wk')
+  }
+  if (windowMinutes === FIVE_HOUR_MINUTES) {
+    return '5h'
+  }
+  if (windowMinutes === DAY_MINUTES) {
+    return '1d'
+  }
+  if (windowMinutes > WEEKLY_WINDOW_MINUTES && windowMinutes % WEEKLY_WINDOW_MINUTES === 0) {
+    return `${windowMinutes / WEEKLY_WINDOW_MINUTES}${t('sidebarQuota.weekShort', 'wk')}`
+  }
+  return formatSharedWindowLabel(windowMinutes)
 }
 
 function shortWindowLabel(label: string): string {
@@ -95,10 +140,18 @@ function shortWindowLabel(label: string): string {
   if (lower.includes('claude')) {
     return 'Claude'
   }
-  if (trimmed.length <= 8) {
+  if (trimmed.length <= 12) {
     return trimmed
   }
-  return `${trimmed.slice(0, 7)}…`
+  return `${trimmed.slice(0, 11)}…`
+}
+
+function isScopedWindow(limits: ProviderRateLimits, window: RateLimitWindow): boolean {
+  return (
+    window === limits.fableWeekly ||
+    (limits.provider === 'zcode' && window === limits.monthly) ||
+    (limits.provider === 'antigravity' && isAntigravitySecondaryBucket(limits.buckets, window))
+  )
 }
 
 function extractProviderQuota(
@@ -112,33 +165,44 @@ function extractProviderQuota(
   }
   const rows = resolveUsageWindowRows(limits, t, { showEmptyWindows: false })
   const windows: CompactQuotaWindow[] = []
-  const seenLabels = new Set<string>()
   for (const row of rows) {
     if (!row.window) {
       continue
     }
-    const shortLabel = shortWindowLabel(row.label)
-    if (seenLabels.has(shortLabel)) {
-      continue
-    }
-    seenLabels.add(shortLabel)
-    const remainingPercent = Math.max(0, Math.min(100, Math.round(100 - row.window.usedPercent)))
+    const usedPercent = Math.round(clampUsedPercent(row.window.usedPercent))
+    const remainingPercent = Math.max(0, Math.min(100, 100 - usedPercent))
+    const windowTag = formatDesktopShortWindowTag(row.window.windowMinutes, t)
+    const isPrimary = !isScopedWindow(limits, row.window)
     windows.push({
       key: row.key,
-      label: shortLabel,
+      label: shortWindowLabel(row.label),
+      fullLabel: row.label.trim() || windowTag || row.key,
       remainingPercent,
-      resetLabel: formatCompactResetCountdown(row.window.resetsAt, now)
+      usedPercent,
+      resetLabel: formatCompactResetCountdown(row.window.resetsAt, now),
+      windowTag,
+      isPrimary
     })
-    if (windows.length >= 2) {
-      break
-    }
   }
   if (windows.length === 0) {
     return null
   }
+  // Align with desktop `getUsageHeadlineSection`: pick the tightest (most consumed) primary window.
+  const primaryPool = windows.filter((w) => w.isPrimary)
+  const candidates = primaryPool.length > 0 ? primaryPool : windows
+  const tightest = candidates.reduce((best, candidate) =>
+    candidate.usedPercent > best.usedPercent ? candidate : best
+  )
   return {
     id: providerId,
+    displayName: getProviderDisplayName(providerId),
     shortName: shortProviderLabel(providerId),
+    headline: {
+      remainingPercent: tightest.remainingPercent,
+      usedPercent: tightest.usedPercent,
+      windowTag: tightest.windowTag,
+      resetLabel: tightest.resetLabel
+    },
     windows
   }
 }
@@ -164,7 +228,12 @@ function resolveAntigravityRateLimits(snapshot: AccountsSnapshot): ProviderRateL
   return preferred?.rateLimits ?? null
 }
 
-/** Build a compact, privacy-safe token/quota summary from the host's read-only accounts snapshot. */
+/**
+ * Build a desktop-aligned, privacy-safe token/quota summary from the host's read-only accounts snapshot.
+ * - Collapsed bar displays each provider's tightest primary window (`headline`: e.g. `78% 周`).
+ * - Expanded detail popover shows all providers and full sub-windows/model pools (`windows`).
+ * - Ordered worst-first (most consumed primary window first), matching desktop `sortUsageRosterProviders`.
+ */
 export function selectCompactHostQuota(
   snapshot: AccountsSnapshot | null,
   now: number,
@@ -200,6 +269,9 @@ export function selectCompactHostQuota(
   for (const other of getOtherUsageProviders(snapshot)) {
     consider(other.provider, other)
   }
+
+  // Match desktop worst-first sorting (most consumed primary window first; ties keep stable order).
+  providers.sort((a, b) => b.headline.usedPercent - a.headline.usedPercent)
 
   return { providers, updatedAt: newestUpdatedAt }
 }

@@ -13,6 +13,10 @@ vi.mock('react-native', () => ({
   View: (props: Record<string, unknown>) => createElement('View', props)
 }))
 
+vi.mock('lucide-react-native', () => ({
+  ChevronDown: (props: Record<string, unknown>) => createElement('ChevronDown', props)
+}))
+
 vi.mock('../i18n/use-mobile-translation', () => ({
   useMobileTranslation: () => (_key: string, fallback: string, params?: Record<string, unknown>) =>
     params
@@ -100,5 +104,36 @@ describe('MobileNativeChatContextLimitLine (Build 8 P0-5)', () => {
     expect(renderer.root.findByProps({ testID: 'native-chat-compact-button' }).props.disabled).toBe(
       false
     )
+  })
+
+  it('renders human-readable current model alongside context readout and triggers onPressModel', () => {
+    const onPressModel = vi.fn()
+    let renderer!: ReactTestRenderer
+    act(() => {
+      renderer = create(
+        createElement(MobileNativeChatContextLimitLine, {
+          usage: {
+            usedTokens: 90_000,
+            windowTokens: 512_000,
+            percentage: 17.6,
+            estimated: false,
+            rows: []
+          },
+          modelLabel: 'Gemini Neon (High)',
+          onPressModel,
+          onCompact: vi.fn()
+        })
+      )
+    })
+
+    const texts = renderer.root.findAllByType('Text' as never).map((node) => node.props.children)
+    expect(texts).toContain('90k / 512k · 18%')
+    expect(texts).toContain('Gemini Neon (High)')
+
+    const modelTrigger = renderer.root.findByProps({ testID: 'native-chat-context-model' })
+    act(() => {
+      modelTrigger.props.onPress()
+    })
+    expect(onPressModel).toHaveBeenCalledTimes(1)
   })
 })

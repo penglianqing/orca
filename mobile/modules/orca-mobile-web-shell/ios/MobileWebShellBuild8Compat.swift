@@ -316,96 +316,457 @@ enum MobileWebShellBuild8Compat {
       return null;
     }
 
+    var quotaDetailOpen = false;
+    var lastQuotaSummary = { providers: [] };
+    var svgGradSeq = 0;
+
+    function triggerRefreshSpin(btn) {
+      if (!btn) return;
+      var icon = btn.querySelector('svg') || btn;
+      icon.style.transition = 'none';
+      icon.style.transform = 'rotate(0deg)';
+      try { void icon.offsetWidth; } catch (_) {}
+      icon.style.transition = 'transform 480ms ease-out';
+      icon.style.transform = 'rotate(360deg)';
+    }
+
     function toneColor(percent, dark) {
       if (percent <= 10) return dark ? '#ff6961' : '#d70015';
-      if (percent <= 25) return dark ? '#ffb340' : '#b25000';
+      if (percent <= 20) return dark ? '#ffb340' : '#b25000';
       return dark ? '#30d158' : '#248a3d';
     }
 
+    function headlineToneColor(percent, dark) {
+      if (percent <= 10) return dark ? '#ff6961' : '#d70015';
+      if (percent <= 20) return dark ? '#ffb340' : '#b25000';
+      return dark ? '#f2f2f7' : '#1c1c1e';
+    }
+
+    function makeProviderSvg(providerId, size, dark) {
+      var ns = 'http://www.w3.org/2000/svg';
+      var id = String(providerId || '').toLowerCase();
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('width', String(size));
+      svg.setAttribute('height', String(size));
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.style.flexShrink = '0';
+      svg.style.display = 'block';
+      if (id === 'codex' || id === 'openai') {
+        var p1 = document.createElementNS(ns, 'path');
+        p1.setAttribute('fill', dark ? '#f2f2f7' : '#1c1c1e');
+        p1.setAttribute('fill-rule', 'evenodd');
+        p1.setAttribute('d', 'M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z');
+        svg.appendChild(p1);
+        return svg;
+      }
+      if (id === 'claude') {
+        var p2 = document.createElementNS(ns, 'path');
+        p2.setAttribute('fill', '#D97757');
+        p2.setAttribute('d', 'M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z');
+        svg.appendChild(p2);
+        return svg;
+      }
+      if (id === 'antigravity') {
+        var defs = document.createElementNS(ns, 'defs');
+        var grad = document.createElementNS(ns, 'linearGradient');
+        var gid = 'orcaAgyGrad' + (++svgGradSeq);
+        grad.setAttribute('id', gid);
+        grad.setAttribute('x1', '0%');
+        grad.setAttribute('y1', '0%');
+        grad.setAttribute('x2', '100%');
+        grad.setAttribute('y2', '100%');
+        var stops = [
+          ['0%', '#FF6B6B'],
+          ['40%', '#F59E0B'],
+          ['75%', '#38BDF8'],
+          ['100%', '#4F6BFF']
+        ];
+        for (var s = 0; s < stops.length; s++) {
+          var st = document.createElementNS(ns, 'stop');
+          st.setAttribute('offset', stops[s][0]);
+          st.setAttribute('stop-color', stops[s][1]);
+          grad.appendChild(st);
+        }
+        defs.appendChild(grad);
+        svg.appendChild(defs);
+        var p3 = document.createElementNS(ns, 'path');
+        p3.setAttribute('fill', 'url(#' + gid + ')');
+        p3.setAttribute('d', 'M12 2.5C9.4 2.5 7.4 8.2 4.2 19.2c-.3 1.1.7 2.1 1.7 1.6 2.8-1.5 4.4-4.2 6.1-4.2s3.3 2.7 6.1 4.2c1 .5 2-.5 1.7-1.6C16.6 8.2 14.6 2.5 12 2.5z');
+        svg.appendChild(p3);
+        return svg;
+      }
+      var circle = document.createElementNS(ns, 'circle');
+      circle.setAttribute('cx', '12');
+      circle.setAttribute('cy', '12');
+      circle.setAttribute('r', '7');
+      circle.setAttribute('fill', dark ? '#aeaeb2' : '#636366');
+      svg.appendChild(circle);
+      return svg;
+    }
+
+    function makeRefreshSvg(size, color) {
+      var ns = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('width', String(size));
+      svg.setAttribute('height', String(size));
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', color);
+      svg.setAttribute('stroke-width', '2.1');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      var paths = [
+        'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8',
+        'M21 3v5h-5',
+        'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16',
+        'M8 16H3v5'
+      ];
+      for (var i = 0; i < paths.length; i++) {
+        var p = document.createElementNS(ns, 'path');
+        p.setAttribute('d', paths[i]);
+        svg.appendChild(p);
+      }
+      return svg;
+    }
+
+    function closeQuotaPopover() {
+      if (!quotaDetailOpen) return false;
+      quotaDetailOpen = false;
+      var bd = document.getElementById('orca-compat-quota-backdrop');
+      if (bd && bd.parentElement) bd.parentElement.removeChild(bd);
+      var pop = document.getElementById('orca-compat-quota-popover');
+      if (pop && pop.parentElement) pop.parentElement.removeChild(pop);
+      return true;
+    }
+
+    function renderQuotaPopover(summary) {
+      if (!quotaDetailOpen) {
+        var oldBd = document.getElementById('orca-compat-quota-backdrop');
+        if (oldBd && oldBd.parentElement) oldBd.parentElement.removeChild(oldBd);
+        var oldPop = document.getElementById('orca-compat-quota-popover');
+        if (oldPop && oldPop.parentElement) oldPop.parentElement.removeChild(oldPop);
+        return;
+      }
+      var dark = isDarkTheme();
+      var bd = document.getElementById('orca-compat-quota-backdrop');
+      if (!bd) {
+        bd = document.createElement('div');
+        bd.id = 'orca-compat-quota-backdrop';
+        bd.style.position = 'fixed';
+        bd.style.inset = '0';
+        bd.style.zIndex = '2147483000';
+        bd.style.background = 'rgba(0,0,0,0.28)';
+        bd.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeQuotaPopover();
+        });
+        document.body.appendChild(bd);
+      }
+
+      var pop = document.getElementById('orca-compat-quota-popover');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'orca-compat-quota-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-modal', 'true');
+        pop.style.position = 'fixed';
+        pop.style.left = '14px';
+        pop.style.bottom = '62px';
+        pop.style.width = 'min(340px, calc(100vw - 28px))';
+        pop.style.maxHeight = 'min(70vh, 460px)';
+        pop.style.overflowY = 'auto';
+        pop.style.zIndex = '2147483001';
+        pop.style.borderRadius = '16px';
+        pop.style.boxShadow = '0 10px 30px rgba(0,0,0,0.24)';
+        pop.style.boxSizing = 'border-box';
+        document.body.appendChild(pop);
+      }
+      pop.style.background = dark ? '#1c1c1e' : '#ffffff';
+      pop.style.border = dark ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(0,0,0,0.10)';
+      pop.style.color = dark ? '#f2f2f7' : '#1c1c1e';
+
+      var providers = (summary && Array.isArray(summary.providers)) ? summary.providers : [];
+      var popSig = JSON.stringify(providers) + '|' + (dark ? 'd' : 'l');
+      if (pop.getAttribute('data-pop-sig') === popSig) return;
+      pop.setAttribute('data-pop-sig', popSig);
+      pop.textContent = '';
+
+      var header = document.createElement('div');
+      header.style.display = 'flex';
+      header.style.alignItems = 'center';
+      header.style.justifyContent = 'space-between';
+      header.style.padding = '10px 14px';
+      header.style.borderBottom = dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.08)';
+
+      var title = document.createElement('span');
+      title.style.fontSize = '13.5px';
+      title.style.fontWeight = '600';
+      title.textContent = (activeConfig && activeConfig.quotaDetailTitleLabel) || '配额余量详情';
+      header.appendChild(title);
+
+      var actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.alignItems = 'center';
+      actions.style.gap = '6px';
+
+      var refBtn = document.createElement('button');
+      refBtn.type = 'button';
+      refBtn.id = 'orca-compat-quota-popover-refresh';
+      refBtn.setAttribute('aria-label', (activeConfig && activeConfig.quotaRefreshLabel) || '刷新配额');
+      refBtn.style.border = 'none';
+      refBtn.style.background = 'transparent';
+      refBtn.style.cursor = 'pointer';
+      refBtn.style.padding = '4px';
+      refBtn.style.display = 'inline-flex';
+      refBtn.appendChild(makeRefreshSvg(14, dark ? '#aeaeb2' : '#636366'));
+      refBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        triggerRefreshSpin(refBtn);
+        postEvent({ action: 'refreshQuota' });
+      });
+      actions.appendChild(refBtn);
+
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.id = 'orca-compat-quota-popover-close';
+      closeBtn.setAttribute('aria-label', (activeConfig && activeConfig.quotaCloseLabel) || '关闭');
+      closeBtn.style.border = 'none';
+      closeBtn.style.background = 'transparent';
+      closeBtn.style.color = dark ? '#aeaeb2' : '#636366';
+      closeBtn.style.fontSize = '16px';
+      closeBtn.style.lineHeight = '1';
+      closeBtn.style.cursor = 'pointer';
+      closeBtn.style.padding = '2px 6px';
+      closeBtn.textContent = '×';
+      closeBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeQuotaPopover();
+      });
+      actions.appendChild(closeBtn);
+      header.appendChild(actions);
+      pop.appendChild(header);
+
+      var body = document.createElement('div');
+      body.style.padding = '12px 14px';
+      body.style.display = 'flex';
+      body.style.flexDirection = 'column';
+      body.style.gap = '12px';
+
+      if (providers.length === 0) {
+        var emp = document.createElement('div');
+        emp.style.fontSize = '12.5px';
+        emp.style.opacity = '0.68';
+        emp.style.textAlign = 'center';
+        emp.style.padding = '14px 0';
+        emp.textContent = (activeConfig && activeConfig.quotaEmptyLabel) || '暂无配额数据';
+        body.appendChild(emp);
+      } else {
+        var resetsTpl = (activeConfig && activeConfig.quotaResetsInTemplate) || '{{time}}后重置';
+        for (var i = 0; i < providers.length; i++) {
+          var p = providers[i];
+          var sec = document.createElement('div');
+          sec.setAttribute('data-orca-quota-detail-provider', String(p.id || ''));
+          sec.style.display = 'flex';
+          sec.style.flexDirection = 'column';
+          sec.style.gap = '6px';
+
+          var pHead = document.createElement('div');
+          pHead.style.display = 'flex';
+          pHead.style.alignItems = 'center';
+          pHead.style.gap = '6px';
+          pHead.appendChild(makeProviderSvg(p.id, 15, dark));
+          var pName = document.createElement('span');
+          pName.style.fontSize = '13px';
+          pName.style.fontWeight = '600';
+          pName.textContent = String(p.displayName || p.shortName || p.id || '');
+          pHead.appendChild(pName);
+          sec.appendChild(pHead);
+
+          var wins = Array.isArray(p.windows) ? p.windows : [];
+          for (var j = 0; j < wins.length; j++) {
+            var w = wins[j];
+            var pct = typeof w.remainingPercent === 'number' ? w.remainingPercent : 0;
+            var barColor = toneColor(pct, dark);
+
+            var wWrap = document.createElement('div');
+            wWrap.style.paddingLeft = '21px';
+            wWrap.style.display = 'flex';
+            wWrap.style.flexDirection = 'column';
+            wWrap.style.gap = '3px';
+
+            var wTop = document.createElement('div');
+            wTop.style.display = 'flex';
+            wTop.style.alignItems = 'center';
+            wTop.style.justifyContent = 'space-between';
+            wTop.style.gap = '8px';
+
+            var wLbl = document.createElement('span');
+            wLbl.style.fontSize = '12px';
+            wLbl.style.opacity = '0.82';
+            wLbl.style.overflow = 'hidden';
+            wLbl.style.textOverflow = 'ellipsis';
+            wLbl.style.whiteSpace = 'nowrap';
+            wLbl.textContent = String(w.fullLabel || w.label || '');
+            wTop.appendChild(wLbl);
+
+            var wMeta = document.createElement('span');
+            wMeta.style.display = 'inline-flex';
+            wMeta.style.alignItems = 'center';
+            wMeta.style.gap = '6px';
+            wMeta.style.flexShrink = '0';
+            wMeta.style.fontVariantNumeric = 'tabular-nums';
+            if (w.resetLabel) {
+              var rst = document.createElement('span');
+              rst.style.fontSize = '11px';
+              rst.style.opacity = '0.58';
+              rst.textContent = resetsTpl.replace('{{time}}', String(w.resetLabel));
+              wMeta.appendChild(rst);
+            }
+            var pctEl = document.createElement('span');
+            pctEl.style.fontSize = '12px';
+            pctEl.style.fontWeight = '700';
+            pctEl.style.color = barColor;
+            pctEl.textContent = pct + '%';
+            wMeta.appendChild(pctEl);
+            wTop.appendChild(wMeta);
+            wWrap.appendChild(wTop);
+
+            var track = document.createElement('div');
+            track.style.height = '4px';
+            track.style.borderRadius = '999px';
+            track.style.background = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
+            track.style.overflow = 'hidden';
+            var fill = document.createElement('div');
+            fill.style.height = '100%';
+            fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+            fill.style.background = barColor;
+            fill.style.borderRadius = '999px';
+            track.appendChild(fill);
+            wWrap.appendChild(track);
+
+            sec.appendChild(wWrap);
+          }
+          body.appendChild(sec);
+        }
+      }
+      pop.appendChild(body);
+    }
+
     function renderQuotaBarContent(bar, summary) {
+      lastQuotaSummary = summary || { providers: [] };
       var dark = isDarkTheme();
       bar.style.background = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.045)';
       bar.style.border = dark ? '1px solid rgba(255,255,255,0.10)' : '1px solid rgba(0,0,0,0.09)';
       bar.style.color = dark ? '#e5e5ea' : '#1c1c1e';
 
       var providers = (summary && Array.isArray(summary.providers)) ? summary.providers : [];
-      var signature = JSON.stringify(providers) + '|' + (dark ? 'd' : 'l') + '|' + (activeConfig && activeConfig.quotaEmptyLabel || '');
-      if (bar.getAttribute('data-quota-sig') === signature) {
-        return;
-      }
-      bar.setAttribute('data-quota-sig', signature);
-      bar.textContent = '';
+      var visible = providers.slice(0, 2);
+      var signature = JSON.stringify(visible) + '|' + (dark ? 'd' : 'l') + '|' + (activeConfig && activeConfig.quotaTitleLabel || '');
+      if (bar.getAttribute('data-quota-sig') !== signature) {
+        bar.setAttribute('data-quota-sig', signature);
+        bar.textContent = '';
 
-      if (providers.length === 0) {
-        var emptySpan = document.createElement('span');
-        emptySpan.style.fontSize = '12px';
-        emptySpan.style.fontWeight = '500';
-        emptySpan.style.opacity = '0.68';
-        emptySpan.style.whiteSpace = 'nowrap';
-        emptySpan.textContent =
-          (activeConfig && activeConfig.quotaTitleLabel ? activeConfig.quotaTitleLabel : '配额余量') +
-          ' · ' +
-          (activeConfig && activeConfig.quotaEmptyLabel ? activeConfig.quotaEmptyLabel : '暂无配额数据');
-        bar.appendChild(emptySpan);
-        return;
-      }
+        var strip = document.createElement('button');
+        strip.type = 'button';
+        strip.id = 'orca-compat-quota-trigger';
+        strip.setAttribute('aria-label', (activeConfig && activeConfig.quotaOpenDetailsLabel) || '查看配额详情');
+        strip.style.flex = '1 1 auto';
+        strip.style.minWidth = '0';
+        strip.style.height = '100%';
+        strip.style.border = 'none';
+        strip.style.background = 'transparent';
+        strip.style.color = 'inherit';
+        strip.style.display = 'flex';
+        strip.style.alignItems = 'center';
+        strip.style.justifyContent = 'center';
+        strip.style.gap = '10px';
+        strip.style.padding = '0 4px 0 8px';
+        strip.style.cursor = 'pointer';
+        strip.style.overflow = 'hidden';
+        strip.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          quotaDetailOpen = !quotaDetailOpen;
+          renderQuotaPopover(lastQuotaSummary);
+        });
 
-      for (var i = 0; i < providers.length; i++) {
-        var p = providers[i];
-        var chip = document.createElement('div');
-        chip.setAttribute('data-orca-quota-provider', String(p.id || ''));
-        chip.style.display = 'inline-flex';
-        chip.style.alignItems = 'center';
-        chip.style.gap = '4px';
-        chip.style.padding = '2px 7px';
-        chip.style.borderRadius = '999px';
-        chip.style.background = dark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.85)';
-        chip.style.flexShrink = '0';
+        if (visible.length === 0) {
+          var emptySpan = document.createElement('span');
+          emptySpan.style.fontSize = '12px';
+          emptySpan.style.fontWeight = '500';
+          emptySpan.style.opacity = '0.68';
+          emptySpan.style.whiteSpace = 'nowrap';
+          emptySpan.textContent = (activeConfig && activeConfig.quotaTitleLabel) || '配额余量';
+          strip.appendChild(emptySpan);
+        } else {
+          for (var i = 0; i < visible.length; i++) {
+            var p = visible[i];
+            var hl = p.headline || (Array.isArray(p.windows) && p.windows[0]) || null;
+            var pct = hl && typeof hl.remainingPercent === 'number' ? hl.remainingPercent : 0;
+            var tag = hl && hl.windowTag ? String(hl.windowTag) : (hl && hl.label ? String(hl.label) : '');
+            var pctColor = headlineToneColor(pct, dark);
 
-        var name = document.createElement('span');
-        name.style.fontSize = '11px';
-        name.style.fontWeight = '600';
-        name.textContent = String(p.shortName || p.id || '');
-        chip.appendChild(name);
+            var chip = document.createElement('span');
+            chip.setAttribute('data-orca-quota-provider', String(p.id || ''));
+            chip.style.display = 'inline-flex';
+            chip.style.alignItems = 'center';
+            chip.style.gap = '4px';
+            chip.style.flexShrink = '0';
+            chip.style.whiteSpace = 'nowrap';
+            chip.appendChild(makeProviderSvg(p.id, 14, dark));
 
-        var wins = Array.isArray(p.windows) ? p.windows : [];
-        for (var j = 0; j < wins.length; j++) {
-          var w = wins[j];
-          var pct = typeof w.remainingPercent === 'number' ? w.remainingPercent : 0;
-          var color = toneColor(pct, dark);
-
-          var dot = document.createElement('span');
-          dot.style.width = '5px';
-          dot.style.height = '5px';
-          dot.style.borderRadius = '50%';
-          dot.style.background = color;
-          dot.style.display = 'inline-block';
-          chip.appendChild(dot);
-
-          var metric = document.createElement('span');
-          metric.style.fontSize = '11px';
-          metric.style.fontVariantNumeric = 'tabular-nums';
-          metric.style.whiteSpace = 'nowrap';
-          var labelSpan = document.createElement('span');
-          labelSpan.style.opacity = '0.7';
-          labelSpan.textContent = String(w.label || '') + ' ';
-          var pctSpan = document.createElement('span');
-          pctSpan.style.color = color;
-          pctSpan.style.fontWeight = '700';
-          pctSpan.textContent = pct + '%';
-          metric.appendChild(labelSpan);
-          metric.appendChild(pctSpan);
-          if (w.resetLabel) {
-            var resetSpan = document.createElement('span');
-            resetSpan.style.opacity = '0.58';
-            resetSpan.style.fontSize = '10px';
-            resetSpan.textContent = ' ' + String(w.resetLabel);
-            metric.appendChild(resetSpan);
+            var metric = document.createElement('span');
+            metric.style.fontVariantNumeric = 'tabular-nums';
+            metric.style.fontSize = '12.5px';
+            metric.style.fontWeight = '600';
+            metric.style.color = pctColor;
+            metric.textContent = String(pct);
+            var unit = document.createElement('span');
+            unit.style.fontSize = '10.5px';
+            unit.style.opacity = '0.72';
+            unit.textContent = '%';
+            metric.appendChild(unit);
+            if (tag) {
+              var tagEl = document.createElement('span');
+              tagEl.style.fontSize = '11.5px';
+              tagEl.style.fontWeight = '500';
+              tagEl.style.color = dark ? '#8e8e93' : '#636366';
+              tagEl.textContent = ' ' + tag;
+              metric.appendChild(tagEl);
+            }
+            chip.appendChild(metric);
+            strip.appendChild(chip);
           }
-          chip.appendChild(metric);
         }
-        bar.appendChild(chip);
+        bar.appendChild(strip);
+
+        var refreshBtn = document.createElement('button');
+        refreshBtn.type = 'button';
+        refreshBtn.id = 'orca-compat-quota-refresh-btn';
+        refreshBtn.setAttribute('aria-label', (activeConfig && activeConfig.quotaRefreshLabel) || '刷新配额');
+        refreshBtn.style.width = '28px';
+        refreshBtn.style.height = '28px';
+        refreshBtn.style.flexShrink = '0';
+        refreshBtn.style.border = 'none';
+        refreshBtn.style.borderRadius = '999px';
+        refreshBtn.style.background = 'transparent';
+        refreshBtn.style.display = 'inline-flex';
+        refreshBtn.style.alignItems = 'center';
+        refreshBtn.style.justifyContent = 'center';
+        refreshBtn.style.cursor = 'pointer';
+        refreshBtn.appendChild(makeRefreshSvg(13, dark ? '#8e8e93' : '#636366'));
+        refreshBtn.addEventListener('click', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          triggerRefreshSpin(refreshBtn);
+          postEvent({ action: 'refreshQuota' });
+        });
+        bar.appendChild(refreshBtn);
       }
+      renderQuotaPopover(lastQuotaSummary);
     }
 
     function syncSidebarQuotaBar() {
@@ -423,34 +784,19 @@ enum MobileWebShellBuild8Compat {
       found.pill.setAttribute('data-orca-compat-hidden-search', '1');
       found.pill.style.display = 'none';
 
-      var bar = existingBar || document.createElement('button');
+      var bar = existingBar || document.createElement('div');
       bar.id = 'orca-compat-quota-bar';
-      bar.type = 'button';
       bar.setAttribute('data-orca-compat-quota', '1');
-      bar.setAttribute('aria-label', (activeConfig && activeConfig.quotaRefreshLabel) || 'Refresh quota');
       bar.style.flex = '1 1 auto';
       bar.style.minWidth = '0';
       bar.style.height = '40px';
       bar.style.borderRadius = '999px';
-      bar.style.padding = '0 8px';
+      bar.style.padding = '0 4px 0 4px';
       bar.style.display = 'flex';
       bar.style.alignItems = 'center';
-      bar.style.gap = '6px';
-      bar.style.overflowX = 'auto';
-      bar.style.overflowY = 'hidden';
-      bar.style.webkitOverflowScrolling = 'touch';
-      bar.style.scrollbarWidth = 'none';
-      bar.style.cursor = 'pointer';
-      bar.style.outline = 'none';
+      bar.style.gap = '2px';
+      bar.style.overflow = 'hidden';
       bar.style.boxSizing = 'border-box';
-      if (!bar.__orcaBound) {
-        bar.__orcaBound = true;
-        bar.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          ev.stopPropagation();
-          postEvent({ action: 'refreshQuota' });
-        });
-      }
       renderQuotaBarContent(bar, summary);
       found.pill.parentElement.insertBefore(bar, found.pill.nextSibling);
     }
@@ -518,6 +864,45 @@ enum MobileWebShellBuild8Compat {
       return svg;
     }
 
+    function findStockModelPickerButton(composer) {
+      if (!composer) return null;
+      var btns = composer.querySelectorAll('[role="button"], button');
+      for (var i = 0; i < btns.length; i++) {
+        var btn = btns[i];
+        if (btn.closest('#orca-compat-context-bar')) continue;
+        var al = norm(btn.getAttribute('aria-label'));
+        if (/^(Model|模型)[,，:\s]/i.test(al)) {
+          return btn;
+        }
+      }
+      return null;
+    }
+
+    function readDomFallbackModelLabel(composer) {
+      var btn = findStockModelPickerButton(composer);
+      if (!btn) return null;
+      var al = norm(btn.getAttribute('aria-label'));
+      var cleaned = al.replace(/^(Model|模型)[,，:\s]+/i, '').split(/[,，]/)[0];
+      return cleaned ? norm(cleaned) : null;
+    }
+
+    function openStockModelPicker(composer) {
+      var btn = findStockModelPickerButton(composer);
+      if (btn && isVisibleElement(btn)) {
+        btn.click();
+        return;
+      }
+      // If composer is collapsed so the model pill is hidden, focus composer first so it expands, then click.
+      focusChatComposer();
+      setTimeout(function () {
+        var c = document.querySelector('[data-testid="native-chat-composer"]') || composer;
+        var target = findStockModelPickerButton(c);
+        if (target) {
+          target.click();
+        }
+      }, 140);
+    }
+
     function syncContextUsageBar() {
       var existing = document.getElementById('orca-compat-context-bar');
       var composer = document.querySelector('[data-testid="native-chat-composer"]');
@@ -531,7 +916,11 @@ enum MobileWebShellBuild8Compat {
       var ctx = parseJsonSafe(activeConfig.contextJson, null);
       var pct = ctx && typeof ctx.percentage === 'number' ? ctx.percentage : readDomFallbackContextPercent();
       var canCompact = Boolean(ctx && ctx.canCompact === true) || (pct !== null && (!ctx || ctx.canCompact !== false));
-      if ((pct === null || pct === undefined) && !canCompact) {
+      var modelLabel = (ctx && typeof ctx.modelLabel === 'string' && ctx.modelLabel.trim())
+        ? ctx.modelLabel.trim()
+        : readDomFallbackModelLabel(composer);
+      var canSwitchModel = Boolean((ctx && ctx.canSwitchModel === true) || findStockModelPickerButton(composer));
+      if ((pct === null || pct === undefined) && !canCompact && !modelLabel) {
         if (existing && existing.parentElement) {
           existing.parentElement.removeChild(existing);
         }
@@ -578,7 +967,7 @@ enum MobileWebShellBuild8Compat {
         bar.style.boxSizing = 'border-box';
       }
 
-      var sig = readout + '|' + tint + '|' + (canCompact ? '1' : '0') + '|' + (compacting ? '1' : '0') + '|' + (dark ? 'd' : 'l') + '|' + sessionId;
+      var sig = readout + '|' + tint + '|' + (modelLabel || '') + '|' + (canSwitchModel ? '1' : '0') + '|' + (canCompact ? '1' : '0') + '|' + (compacting ? '1' : '0') + '|' + (dark ? 'd' : 'l') + '|' + sessionId;
       if (bar.getAttribute('data-ctx-sig') !== sig) {
         bar.setAttribute('data-ctx-sig', sig);
         bar.textContent = '';
@@ -586,20 +975,72 @@ enum MobileWebShellBuild8Compat {
         var left = document.createElement('div');
         left.style.display = 'flex';
         left.style.alignItems = 'center';
-        left.style.gap = '6px';
+        left.style.gap = '5px';
         left.style.minWidth = '0';
+        left.style.flex = '1 1 auto';
+        left.style.overflow = 'hidden';
         left.appendChild(makeRingSvg(filled, tint));
 
         var txt = document.createElement('span');
+        txt.style.flexShrink = '0';
         txt.style.fontSize = '12px';
         txt.style.fontWeight = '500';
         txt.style.fontVariantNumeric = 'tabular-nums';
         txt.style.color = tint;
         txt.style.whiteSpace = 'nowrap';
-        txt.style.overflow = 'hidden';
-        txt.style.textOverflow = 'ellipsis';
         txt.textContent = readout;
         left.appendChild(txt);
+
+        if (modelLabel) {
+          var sep = document.createElement('span');
+          sep.style.flexShrink = '0';
+          sep.style.fontSize = '12px';
+          sep.style.color = dark ? '#8e8e93' : '#8e8e93';
+          sep.textContent = '·';
+          left.appendChild(sep);
+
+          var modelEl = document.createElement(canSwitchModel ? 'button' : 'span');
+          modelEl.id = 'orca-compat-context-model';
+          if (canSwitchModel) {
+            modelEl.type = 'button';
+            modelEl.setAttribute('aria-label', ((activeConfig && activeConfig.switchModelLabel) || '切换模型') + ': ' + modelLabel);
+            modelEl.style.border = 'none';
+            modelEl.style.background = 'transparent';
+            modelEl.style.padding = '0';
+            modelEl.style.cursor = 'pointer';
+            modelEl.addEventListener('click', function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              openStockModelPicker(composer);
+            });
+          }
+          modelEl.style.display = 'inline-flex';
+          modelEl.style.alignItems = 'center';
+          modelEl.style.gap = '2px';
+          modelEl.style.minWidth = '0';
+          modelEl.style.flex = '0 1 auto';
+          modelEl.style.overflow = 'hidden';
+          modelEl.style.color = dark ? '#e5e5ea' : '#1c1c1e';
+          modelEl.style.fontSize = '12px';
+          modelEl.style.fontWeight = '500';
+
+          var modelSpan = document.createElement('span');
+          modelSpan.style.overflow = 'hidden';
+          modelSpan.style.textOverflow = 'ellipsis';
+          modelSpan.style.whiteSpace = 'nowrap';
+          modelSpan.textContent = modelLabel;
+          modelEl.appendChild(modelSpan);
+
+          if (canSwitchModel) {
+            var chev = document.createElement('span');
+            chev.style.flexShrink = '0';
+            chev.style.fontSize = '10px';
+            chev.style.opacity = '0.6';
+            chev.textContent = '▾';
+            modelEl.appendChild(chev);
+          }
+          left.appendChild(modelEl);
+        }
         bar.appendChild(left);
 
         if (canCompact) {
@@ -607,6 +1048,7 @@ enum MobileWebShellBuild8Compat {
           btn.type = 'button';
           btn.id = 'orca-compat-compact-btn';
           btn.disabled = compacting;
+          btn.style.flexShrink = '0';
           btn.style.border = 'none';
           btn.style.borderRadius = '999px';
           btn.style.padding = '3px 9px';
@@ -663,6 +1105,10 @@ enum MobileWebShellBuild8Compat {
     }
 
     function dismissOpenOverlayAndRefocus() {
+      if (closeQuotaPopover()) {
+        setTimeout(focusChatComposer, 60);
+        return true;
+      }
       var dismissBtns = document.querySelectorAll('[role="button"], button');
       var dismissed = false;
       for (var i = dismissBtns.length - 1; i >= 0; i--) {

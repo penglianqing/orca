@@ -8,6 +8,7 @@ import {
   extractCompactSupportFromPayload,
   extractCompactingStateFromPayload,
   extractContextUsageFromPayload,
+  extractSessionModelFromPayload,
   extractWorktreeIdFromPathname,
   parseSessionHref,
   rewriteBotMainRowRouteHref
@@ -187,14 +188,22 @@ describe('Build 8 P0-4: Compact host quota summary', () => {
     } as unknown as AccountsSnapshot
 
     const summary = selectCompactHostQuota(snapshot, now, t)
-    expect(summary.providers.map((p) => p.shortName)).toEqual(['AGY', 'Claude', 'Codex'])
-    expect(summary.providers[0]?.windows[0]).toMatchObject({
+    // Desktop worst-first sorting: Codex (85% used) -> Claude (40% used) -> AGY (32% used)
+    expect(summary.providers.map((p) => p.shortName)).toEqual(['Codex', 'Claude', 'AGY'])
+    // Each provider computes its tightest primary headline matching desktop (`68% wk`, `15% 5h`, etc.)
+    const agy = summary.providers.find((p) => p.id === 'antigravity')!
+    expect(agy.headline).toMatchObject({
+      remainingPercent: 68,
+      usedPercent: 32,
+      windowTag: 'wk'
+    })
+    expect(agy.windows[0]).toMatchObject({
       label: '5h',
       remainingPercent: 82,
       resetLabel: '2h'
     })
-    expect(summary.providers[1]?.windows[0]?.remainingPercent).toBe(75)
-    expect(summary.providers[2]?.windows[0]?.remainingPercent).toBe(15)
+    expect(summary.providers.find((p) => p.id === 'claude')?.headline.remainingPercent).toBe(60)
+    expect(summary.providers.find((p) => p.id === 'codex')?.headline.remainingPercent).toBe(15)
     expect(JSON.stringify(summary)).not.toContain('@')
   })
 
@@ -283,5 +292,34 @@ describe('Build 8 P0-5: Context usage extraction & formatting', () => {
       true
     )
     expect(extractCompactSupportFromPayload({ conversationCommands: ['clear'] })).toBe(false)
+  })
+
+  it('extracts human-readable current model and effort from agentSession.options without exposing raw IDs', () => {
+    expect(
+      extractSessionModelFromPayload({
+        models: [
+          {
+            id: 'gemini-4-neon',
+            label: 'Google · Gemini Neon',
+            efforts: [{ value: 'high', label: 'High' }]
+          },
+          { id: 'gpt-5.4', label: 'GPT-5.4', efforts: [] }
+        ],
+        current: { model: 'gemini-4-neon', effort: 'high' }
+      })
+    ).toEqual({
+      modelLabel: 'Gemini Neon',
+      effortLabel: 'High',
+      displayLabel: 'Gemini Neon (High)',
+      canSwitch: true
+    })
+
+    // Unknown raw model ID not in catalog must NOT leak raw slug
+    expect(
+      extractSessionModelFromPayload({
+        models: [{ id: 'gpt-5.4', label: 'GPT-5.4' }],
+        current: { model: 'internal-unmapped-slug-v9' }
+      })
+    ).toBeNull()
   })
 })

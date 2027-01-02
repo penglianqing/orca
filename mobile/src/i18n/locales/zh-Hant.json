@@ -495,7 +495,8 @@
       "compactConfirmTitle": "壓縮目前上下文？",
       "compactConfirmMessage": "將總結較早對話以釋放上下文視窗空間，確認執行 /compact？",
       "compactConfirmAction": "立即壓縮",
-      "compacting": "壓縮中…"
+      "compacting": "壓縮中…",
+      "switchModel": "切換模型"
     },
     "composerAttachments": {
       "attachedImage": "已附加的圖片",
@@ -11158,8 +11159,13 @@
   },
   "sidebarQuota": {
     "title": "配額餘量",
+    "detailTitle": "配額餘量詳情",
     "empty": "暫無配額資料",
     "refresh": "重新整理配額",
+    "openDetails": "檢視配額詳情",
+    "close": "關閉",
+    "weekShort": "週",
+    "remainingLabel": "剩餘",
     "remaining": "餘 {{percent}}%",
     "resetsIn": "{{time}}後重設"
   }

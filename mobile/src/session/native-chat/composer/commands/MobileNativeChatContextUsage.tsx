@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ChevronDown } from 'lucide-react-native'
 import Svg, { Circle } from 'react-native-svg'
 import {
   contextUsageRingReadout,
@@ -32,6 +33,10 @@ export type MobileNativeChatContext = {
   onCompact?: () => void
   /** True while the session is actively compacting context. */
   compacting?: boolean
+  /** Human-readable current session model (+ effort), aligned with desktop composer. */
+  modelLabel?: string | null
+  /** Opens the native model/options picker when tapping the model badge. */
+  onPressModel?: () => void
 }
 
 /** Format context usage compactly as "183k / 1M · 18%" when token counts exist, else "18% used". */
@@ -146,7 +151,9 @@ export function MobileNativeChatContextRingButton({
 export const MobileNativeChatContextLimitLine = memo(function MobileNativeChatContextLimitLine({
   usage,
   onCompact,
-  compacting = false
+  compacting = false,
+  modelLabel = null,
+  onPressModel
 }: MobileNativeChatContext): React.JSX.Element | null {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
@@ -187,7 +194,8 @@ export const MobileNativeChatContextLimitLine = memo(function MobileNativeChatCo
     []
   )
 
-  if (!usage && !onCompact) {
+  const cleanModel = modelLabel?.trim() || null
+  if (!usage && !onCompact && !cleanModel) {
     return null
   }
   const filled = usage ? contextUsageRingReadout(usage).filled : 0
@@ -218,10 +226,43 @@ export const MobileNativeChatContextLimitLine = memo(function MobileNativeChatCo
 
   return (
     <View style={styles.line} testID="native-chat-context-usage">
-      <ContextRing filled={filled} tint={tint} />
-      <Text style={[styles.lineText, { color: tint }]} numberOfLines={1}>
-        {readout}
-      </Text>
+      <View style={styles.leftGroup}>
+        <ContextRing filled={filled} tint={tint} />
+        <Text style={[styles.lineText, { color: tint }]} numberOfLines={1}>
+          {readout}
+        </Text>
+        {cleanModel ? (
+          <>
+            <Text style={styles.sep} numberOfLines={1}>
+              ·
+            </Text>
+            {onPressModel ? (
+              <Pressable
+                testID="native-chat-context-model"
+                accessibilityRole="button"
+                accessibilityLabel={`${t('chat.contextUsage.switchModel', 'Switch model')}: ${cleanModel}`}
+                hitSlop={HIT_SLOP}
+                onPress={onPressModel}
+                style={({ pressed }) => [styles.modelTrigger, pressed && pressedStyle]}
+              >
+                <Text style={styles.modelText} numberOfLines={1} ellipsizeMode="tail">
+                  {cleanModel}
+                </Text>
+                <ChevronDown size={11} color={colors.textMuted} strokeWidth={2.2} />
+              </Pressable>
+            ) : (
+              <Text
+                testID="native-chat-context-model"
+                style={styles.modelText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {cleanModel}
+              </Text>
+            )}
+          </>
+        ) : null}
+      </View>
       {onCompact ? (
         <Pressable
           testID="native-chat-compact-button"
@@ -314,19 +355,46 @@ const stylesSheet = themedStyleSheet((colors) => ({
   line: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
     minHeight: 24,
     paddingHorizontal: 6,
     marginBottom: spacing.xs
   },
-  lineText: {
+  leftGroup: {
     flex: 1,
     minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5
+  },
+  lineText: {
+    flexShrink: 0,
     fontSize: typography.metaSize,
     fontWeight: '500',
     fontVariant: ['tabular-nums']
   },
+  sep: {
+    flexShrink: 0,
+    color: colors.textMuted,
+    fontSize: typography.metaSize
+  },
+  modelTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    flexShrink: 1,
+    minWidth: 0
+  },
+  modelText: {
+    flexShrink: 1,
+    minWidth: 0,
+    color: colors.textPrimary,
+    fontSize: typography.metaSize,
+    fontWeight: '500'
+  },
   compactPill: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

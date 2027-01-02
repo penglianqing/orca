@@ -1,10 +1,13 @@
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
-import { Gauge, type LucideIcon } from 'lucide-react-native'
+import { useState } from 'react'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { Gauge, RefreshCw, type LucideIcon } from 'lucide-react-native'
+import { MobileAgentIcon } from '../components/icons/MobileAgentIcon'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { pressedStyle, radii, spacing, type MobilePalette } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import type { CompactQuotaSummary } from './compact-host-quota'
+import { SidebarQuotaDetailModal } from './SidebarQuotaDetailModal'
 
 export type SidebarQuotaBarButton = {
   icon: LucideIcon
@@ -14,16 +17,24 @@ export type SidebarQuotaBarButton = {
   badge?: number
 }
 
-function remainingTone(percent: number, colors: MobilePalette): string {
-  if (percent <= 10) {
+const MAX_COLLAPSED_PROVIDERS = 2
+
+function headlineNumberTone(remainingPercent: number, colors: MobilePalette): string {
+  if (remainingPercent <= 10) {
     return colors.statusRed
   }
-  if (percent <= 25) {
+  if (remainingPercent <= 20) {
     return colors.statusAmber
   }
-  return colors.statusGreen
+  return colors.textPrimary
 }
 
+/**
+ * Desktop-aligned ultra-compact single-line bottom-left quota strip between Filter and `+`:
+ * - Collapsed: `[ProviderIcon] 78% 周  [ProviderIcon] 80% 周  [Refresh]`
+ * - Tap strip: opens `SidebarQuotaDetailModal` with full providers, 5h/weekly/sub-model windows, and reset countdowns.
+ * - Tap refresh icon: refreshes quota independently without opening details.
+ */
 export function SidebarQuotaBar({
   summary,
   refreshing,
@@ -48,121 +59,134 @@ export function SidebarQuotaBar({
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
   const t = useMobileTranslation()
+  const [detailOpen, setDetailOpen] = useState(false)
 
   if (hidden) {
     return null
   }
 
-  return (
-    <View
-      testID="sidebar-quota-bar-container"
-      style={[styles.bar, { paddingBottom: Math.max(bottomInset, spacing.sm) }]}
-      onLayout={(event) => onCoveredHeightChange?.(Math.ceil(event.nativeEvent.layout.height))}
-    >
-      {leading ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={leading.accessibilityLabel}
-          disabled={leading.disabled}
-          onPress={leading.onPress}
-          style={({ pressed }) => [
-            styles.roundButton,
-            leading.disabled && styles.disabled,
-            pressed && pressedStyle
-          ]}
-        >
-          <leading.icon size={19} color={colors.textPrimary} strokeWidth={2} />
-          {leading.badge && leading.badge > 0 ? (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{leading.badge}</Text>
-            </View>
-          ) : null}
-        </Pressable>
-      ) : null}
+  const collapsedProviders = summary.providers.slice(0, MAX_COLLAPSED_PROVIDERS)
 
-      <Pressable
-        testID="sidebar-quota-bar"
-        accessibilityRole="button"
-        accessibilityLabel={t('sidebarQuota.refresh', 'Refresh quota')}
-        disabled={!connected || refreshing}
-        onPress={onRefresh}
-        style={({ pressed }) => [styles.quotaPill, pressed && pressedStyle]}
+  return (
+    <>
+      <View
+        testID="sidebar-quota-bar-container"
+        style={[styles.bar, { paddingBottom: Math.max(bottomInset, spacing.sm) }]}
+        onLayout={(event) => onCoveredHeightChange?.(Math.ceil(event.nativeEvent.layout.height))}
       >
-        {summary.providers.length === 0 ? (
-          <View style={styles.emptyRow}>
+        {leading ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={leading.accessibilityLabel}
+            disabled={leading.disabled}
+            onPress={leading.onPress}
+            style={({ pressed }) => [
+              styles.roundButton,
+              leading.disabled && styles.disabled,
+              pressed && pressedStyle
+            ]}
+          >
+            <leading.icon size={19} color={colors.textPrimary} strokeWidth={2} />
+            {leading.badge && leading.badge > 0 ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{leading.badge}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        ) : null}
+
+        <View style={styles.quotaPill} testID="sidebar-quota-bar">
+          <Pressable
+            testID="sidebar-quota-bar-trigger"
+            accessibilityRole="button"
+            accessibilityLabel={t('sidebarQuota.openDetails', 'View quota details')}
+            onPress={() => setDetailOpen((open) => !open)}
+            style={({ pressed }) => [styles.quotaTrigger, pressed && pressedStyle]}
+          >
+            {collapsedProviders.length === 0 ? (
+              <View style={styles.emptyRow}>
+                <Gauge size={14} color={colors.textMuted} strokeWidth={2} />
+                <Text style={styles.emptyText} numberOfLines={1}>
+                  {t('sidebarQuota.title', 'Quota')}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.metricsRow}>
+                {collapsedProviders.map((provider) => {
+                  const pctTone = headlineNumberTone(provider.headline.remainingPercent, colors)
+                  return (
+                    <View
+                      key={provider.id}
+                      testID={`sidebar-quota-provider:${provider.id}`}
+                      style={styles.providerChip}
+                    >
+                      <MobileAgentIcon agentId={provider.id} size={14} />
+                      <Text style={styles.metricText} numberOfLines={1}>
+                        <Text style={[styles.pctNumber, { color: pctTone }]}>
+                          {provider.headline.remainingPercent}
+                        </Text>
+                        <Text style={[styles.pctUnit, { color: pctTone }]}>%</Text>
+                        {provider.headline.windowTag ? (
+                          <Text style={styles.windowTag}> {provider.headline.windowTag}</Text>
+                        ) : null}
+                      </Text>
+                    </View>
+                  )
+                })}
+              </View>
+            )}
+          </Pressable>
+
+          <Pressable
+            testID="sidebar-quota-refresh-button"
+            accessibilityRole="button"
+            accessibilityLabel={t('sidebarQuota.refresh', 'Refresh quota')}
+            disabled={!connected || refreshing}
+            hitSlop={6}
+            onPress={(event) => {
+              event.stopPropagation?.()
+              onRefresh()
+            }}
+            style={({ pressed }) => [
+              styles.refreshButton,
+              (!connected || refreshing) && styles.disabled,
+              pressed && pressedStyle
+            ]}
+          >
             {refreshing ? (
               <ActivityIndicator size="small" color={colors.textMuted} />
             ) : (
-              <Gauge size={14} color={colors.textMuted} strokeWidth={2} />
+              <RefreshCw size={13} color={colors.textMuted} strokeWidth={2} />
             )}
-            <Text style={styles.emptyText} numberOfLines={1}>
-              {t('sidebarQuota.title', 'Quota')} · {t('sidebarQuota.empty', 'No quota data')}
-            </Text>
-          </View>
-        ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-          >
-            {summary.providers.map((provider) => (
-              <View
-                key={provider.id}
-                testID={`sidebar-quota-provider:${provider.id}`}
-                style={styles.providerChip}
-              >
-                <Text style={styles.providerName} numberOfLines={1}>
-                  {provider.shortName}
-                </Text>
-                {provider.windows.map((win) => (
-                  <View key={win.key} style={styles.windowMetric}>
-                    <View
-                      style={[
-                        styles.dot,
-                        { backgroundColor: remainingTone(win.remainingPercent, colors) }
-                      ]}
-                    />
-                    <Text style={styles.windowLabel} numberOfLines={1}>
-                      {win.label}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.windowPct,
-                        { color: remainingTone(win.remainingPercent, colors) }
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {win.remainingPercent}%
-                    </Text>
-                    {win.resetLabel ? (
-                      <Text style={styles.resetText} numberOfLines={1}>
-                        {win.resetLabel}
-                      </Text>
-                    ) : null}
-                  </View>
-                ))}
-              </View>
-            ))}
-          </ScrollView>
-        )}
-      </Pressable>
+          </Pressable>
+        </View>
 
-      {primary ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={primary.accessibilityLabel}
-          disabled={primary.disabled}
-          onPress={primary.onPress}
-          style={({ pressed }) => [
-            styles.roundButton,
-            primary.disabled && styles.disabled,
-            pressed && pressedStyle
-          ]}
-        >
-          <primary.icon size={19} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-      ) : null}
-    </View>
+        {primary ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={primary.accessibilityLabel}
+            disabled={primary.disabled}
+            onPress={primary.onPress}
+            style={({ pressed }) => [
+              styles.roundButton,
+              primary.disabled && styles.disabled,
+              pressed && pressedStyle
+            ]}
+          >
+            <primary.icon size={19} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      <SidebarQuotaDetailModal
+        visible={detailOpen}
+        summary={summary}
+        refreshing={refreshing}
+        connected={connected}
+        onRefresh={onRefresh}
+        onClose={() => setDetailOpen(false)}
+      />
+    </>
   )
 }
 
@@ -184,6 +208,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
   roundButton: {
     width: 40,
     height: 40,
+    flexShrink: 0,
     borderRadius: radii.pill,
     backgroundColor: colors.bgRaised,
     borderWidth: 0.5,
@@ -214,69 +239,74 @@ const stylesSheet = themedStyleSheet((colors) => ({
   quotaPill: {
     flex: 1,
     minWidth: 0,
-    minHeight: 40,
+    height: 40,
     borderRadius: radii.pill,
     backgroundColor: colors.bgRaised,
     borderWidth: 0.5,
     borderColor: colors.borderSubtle,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 10,
+    paddingRight: 4,
     overflow: 'hidden'
+  },
+  quotaTrigger: {
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   emptyRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6
+    gap: 5
   },
   emptyText: {
     color: colors.textMuted,
     fontSize: 12,
     fontWeight: '500'
   },
-  scrollContent: {
+  metricsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 4
+    justifyContent: 'center',
+    gap: 10,
+    minWidth: 0
   },
   providerChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-    backgroundColor: colors.bgBase
+    gap: 4,
+    flexShrink: 0
   },
-  providerName: {
-    color: colors.textPrimary,
-    fontSize: 11,
-    fontWeight: '600'
+  metricText: {
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
   },
-  windowMetric: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3
+  pctNumber: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums']
   },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3
+  pctUnit: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    opacity: 0.72
   },
-  windowLabel: {
-    color: colors.textSecondary,
-    fontSize: 11,
+  windowTag: {
+    color: colors.textMuted,
+    fontSize: 11.5,
     fontWeight: '500'
   },
-  windowPct: {
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums']
-  },
-  resetText: {
-    color: colors.textMuted,
-    fontSize: 10,
-    fontVariant: ['tabular-nums']
+  refreshButton: {
+    width: 28,
+    height: 28,
+    flexShrink: 0,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center'
   }
 }))

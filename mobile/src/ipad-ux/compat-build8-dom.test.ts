@@ -51,13 +51,67 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
       providers: [
         {
           id: 'antigravity',
+          displayName: 'Antigravity',
           shortName: 'AGY',
-          windows: [{ key: '5h', label: '5h', remainingPercent: 82, resetLabel: '2h' }]
+          headline: { remainingPercent: 78, usedPercent: 22, windowTag: '周', resetLabel: '4d' },
+          windows: [
+            {
+              key: '5h',
+              label: '5h',
+              fullLabel: 'Gemini 3 Pro',
+              remainingPercent: 84,
+              usedPercent: 16,
+              resetLabel: '3h26m',
+              windowTag: '5h',
+              isPrimary: true
+            },
+            {
+              key: 'wk',
+              label: '7d',
+              fullLabel: '每周额度',
+              remainingPercent: 78,
+              usedPercent: 22,
+              resetLabel: '4d',
+              windowTag: '周',
+              isPrimary: true
+            }
+          ]
+        },
+        {
+          id: 'codex',
+          displayName: 'Codex',
+          shortName: 'Codex',
+          headline: { remainingPercent: 80, usedPercent: 20, windowTag: '周', resetLabel: '5d' },
+          windows: [
+            {
+              key: 'wk',
+              label: '7d',
+              fullLabel: '7天',
+              remainingPercent: 80,
+              usedPercent: 20,
+              resetLabel: '5d',
+              windowTag: '周',
+              isPrimary: true
+            }
+          ]
         },
         {
           id: 'claude',
+          displayName: 'Claude',
           shortName: 'Claude',
-          windows: [{ key: '5h', label: '5h', remainingPercent: 74, resetLabel: '3h' }]
+          headline: { remainingPercent: 95, usedPercent: 5, windowTag: '5h', resetLabel: '4h' },
+          windows: [
+            {
+              key: '5h',
+              label: '5h',
+              fullLabel: '5 小时',
+              remainingPercent: 95,
+              usedPercent: 5,
+              resetLabel: '4h',
+              windowTag: '5h',
+              isPrimary: true
+            }
+          ]
         }
       ],
       updatedAt: 1700000000000
@@ -68,7 +122,9 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
       windowTokens: 1000000,
       percentage: 18.3,
       canCompact: true,
-      compacting: false
+      compacting: false,
+      modelLabel: 'Gemini Neon (High)',
+      canSwitchModel: true
     }),
     suppressCloseToastUntil: '0',
     otherWorkspacesLabel: '其他工作区',
@@ -77,11 +133,16 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
     hideSidebarLabel: '隐藏侧边栏',
     dismissDrawerLabel: '关闭抽屉',
     quotaTitleLabel: '配额余量',
+    quotaDetailTitleLabel: '配额余量详情',
     quotaEmptyLabel: '暂无配额数据',
     quotaRefreshLabel: '刷新配额',
+    quotaOpenDetailsLabel: '查看配额详情',
+    quotaCloseLabel: '关闭',
+    quotaResetsInTemplate: '{{time}}后重置',
     contextTitleLabel: '上下文',
     compactLabel: '压缩',
     compactingLabel: '压缩中…',
+    switchModelLabel: '切换模型',
     ...overrides
   }
 }
@@ -130,8 +191,8 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
     expect(heading.style.display).toBe('')
   })
 
-  it('P0-4: hides bottom-left search box and renders live Token/Quota remaining bar with tap-to-refresh', () => {
-    const { doc, posted, api } = createDomHarness(1024, 768)
+  it('P0-4: hides bottom-left search box, renders desktop-compact single-line quota strip, refreshes separately, and toggles full detail popover with backdrop/Esc close', () => {
+    const { win, doc, posted, api } = createDomHarness(1024, 768)
     doc.body.innerHTML = `
       <div id="bottom-row">
         <button aria-label="Filter">F</button>
@@ -151,35 +212,73 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
 
     const quotaBar = doc.getElementById('orca-compat-quota-bar')!
     expect(quotaBar).not.toBeNull()
-    expect(quotaBar.textContent).toContain('AGY')
-    expect(quotaBar.textContent).toContain('82%')
-    expect(quotaBar.textContent).toContain('Claude')
-    expect(quotaBar.textContent).toContain('74%')
+    // Collapsed strip shows at most 2 compact providers (`78% 周`, `80% 周`) without long countdowns
+    expect(quotaBar.textContent).toContain('78%')
+    expect(quotaBar.textContent).toContain('80%')
+    expect(quotaBar.textContent).not.toContain('3h26m')
+    expect(quotaBar.querySelectorAll('[data-orca-quota-provider]').length).toBe(2)
 
-    quotaBar.click()
+    // Dedicated refresh icon refreshes without opening detail popover
+    const refreshBtn = doc.getElementById('orca-compat-quota-refresh-btn')!
+    refreshBtn.click()
     expect(posted).toContainEqual({ action: 'refreshQuota' })
+    expect(doc.getElementById('orca-compat-quota-popover')).toBeNull()
 
-    // Graceful empty state fallback
-    api.configure(baseConfig({ quotaJson: JSON.stringify({ providers: [], updatedAt: null }) }))
-    expect(quotaBar.textContent).toContain('暂无配额数据')
+    // Clicking strip opens detail popover with all 3 providers + full windows + reset countdown
+    const trigger = doc.getElementById('orca-compat-quota-trigger')!
+    trigger.click()
+    const popover = doc.getElementById('orca-compat-quota-popover')!
+    expect(popover).not.toBeNull()
+    expect(popover.querySelectorAll('[data-orca-quota-detail-provider]').length).toBe(3)
+    expect(popover.textContent).toContain('Gemini 3 Pro')
+    expect(popover.textContent).toContain('3h26m后重置')
+
+    // Esc dismisses popover cleanly
+    win.dispatchEvent(
+      new win.KeyboardEvent('keydown', {
+        key: 'Escape',
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true
+      })
+    )
+    expect(doc.getElementById('orca-compat-quota-popover')).toBeNull()
+
+    // Reopen and verify backdrop click closes it
+    trigger.click()
+    expect(doc.getElementById('orca-compat-quota-popover')).not.toBeNull()
+    doc.getElementById('orca-compat-quota-backdrop')!.click()
+    expect(doc.getElementById('orca-compat-quota-popover')).toBeNull()
   })
 
-  it('P0-5: renders always-visible context usage bar with /compact button and compacting state', () => {
+  it('P0-5: renders always-visible context usage + current model + /compact button with model picker click and compacting state', () => {
     const { doc, posted, api } = createDomHarness(1024, 768)
+    const modelPickerClicked = vi.fn()
     doc.body.innerHTML = `
       <div id="composer" data-testid="native-chat-composer">
+        <button id="stock-model-btn" aria-label="模型，Gemini Neon">Gemini Neon</button>
         <textarea data-native-chat-prompt-editor="true"></textarea>
       </div>
     `
     const composer = doc.getElementById('composer')!
     composer.getBoundingClientRect = () =>
       ({ width: 600, height: 90, left: 340, top: 650, right: 940, bottom: 740 }) as DOMRect
+    const stockModelBtn = doc.getElementById('stock-model-btn')!
+    stockModelBtn.getBoundingClientRect = () =>
+      ({ width: 100, height: 28, left: 360, top: 700, right: 460, bottom: 728 }) as DOMRect
+    stockModelBtn.addEventListener('click', modelPickerClicked)
 
     api.configure(baseConfig())
 
     const bar = doc.getElementById('orca-compat-context-bar')!
     expect(bar).not.toBeNull()
     expect(bar.textContent).toContain('183k / 1M · 18%')
+    expect(bar.textContent).toContain('Gemini Neon (High)')
+
+    // Clicking model badge triggers stock model picker
+    const modelBtn = doc.getElementById('orca-compat-context-model')!
+    modelBtn.click()
+    expect(modelPickerClicked).toHaveBeenCalledTimes(1)
 
     const compactBtn = doc.getElementById('orca-compat-compact-btn') as HTMLButtonElement
     expect(compactBtn).not.toBeNull()
@@ -196,7 +295,9 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
           windowTokens: 1000000,
           percentage: 18.3,
           canCompact: true,
-          compacting: true
+          compacting: true,
+          modelLabel: 'Gemini Neon (High)',
+          canSwitchModel: true
         })
       })
     )
@@ -213,7 +314,8 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
           windowTokens: null,
           percentage: null,
           canCompact: true,
-          compacting: false
+          compacting: false,
+          modelLabel: null
         })
       })
     )

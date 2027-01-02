@@ -4257,7 +4257,8 @@
       "compactConfirmTitle": "Compact context?",
       "compactConfirmMessage": "Summarize earlier messages to free context window space.",
       "compactConfirmAction": "Compact now",
-      "compacting": "Compacting…"
+      "compacting": "Compacting…",
+      "switchModel": "Switch model"
     },
     "composerAttachments": {
       "file": "File",
@@ -11160,8 +11161,13 @@
   },
   "sidebarQuota": {
     "title": "Quota",
+    "detailTitle": "Usage & Quota",
     "empty": "No quota data",
     "refresh": "Refresh quota",
+    "openDetails": "View quota details",
+    "close": "Close",
+    "weekShort": "wk",
+    "remainingLabel": "Left",
     "remaining": "{{percent}}% left",
     "resetsIn": "resets {{time}}"
   }

@@ -13,6 +13,13 @@ export type TappedContextUsage = {
   readonly percentage: number
 }
 
+export type TappedSessionModel = {
+  readonly modelLabel: string
+  readonly effortLabel: string | null
+  readonly displayLabel: string
+  readonly canSwitch: boolean
+}
+
 export type TappedSessionTab = {
   readonly id: string
   readonly worktreeId: string
@@ -197,6 +204,101 @@ export function extractCompactingStateFromPayload(payload: unknown): boolean | n
     return false
   }
   return null
+}
+
+const EFFORT_DISPLAY_LABELS: Record<string, string> = {
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max',
+  ultracode: 'Ultracode'
+}
+
+function stripProviderPrefix(label: string): string {
+  const parts = label.split(' · ')
+  return parts.length > 1 ? parts[parts.length - 1]?.trim() || label.trim() : label.trim()
+}
+
+function formatEffortDisplay(
+  effortId: string | null,
+  modelRecord: Record<string, unknown> | null
+): string | null {
+  if (!effortId) {
+    return null
+  }
+  const efforts = Array.isArray(modelRecord?.efforts) ? modelRecord.efforts : []
+  for (const raw of efforts) {
+    if (typeof raw === 'string' && raw.toLowerCase() === effortId.toLowerCase()) {
+      return EFFORT_DISPLAY_LABELS[effortId.toLowerCase()] ?? raw
+    }
+    const rec = asRecord(raw)
+    const val = asNonEmptyString(rec?.value) ?? asNonEmptyString(rec?.id)
+    if (val && val.toLowerCase() === effortId.toLowerCase()) {
+      return asNonEmptyString(rec?.label) ?? EFFORT_DISPLAY_LABELS[effortId.toLowerCase()] ?? val
+    }
+  }
+  return EFFORT_DISPLAY_LABELS[effortId.toLowerCase()] ?? null
+}
+
+/**
+ * Extract human-readable current model (+ optional effort) from an `agentSession.options` reply.
+ * Strictly resolves against the human-readable `models[].label` catalog so raw internal model IDs
+ * are never surfaced directly.
+ */
+export function extractSessionModelFromPayload(payload: unknown): TappedSessionModel | null {
+  const rec = asRecord(payload)
+  if (!rec) {
+    return null
+  }
+  const root = asRecord(rec.result) ?? rec
+  const current = asRecord(root.current)
+  const models = Array.isArray(root.models) ? root.models : []
+  if (!current || models.length === 0) {
+    return null
+  }
+  const activeId =
+    asNonEmptyString(current.answeringModel) ??
+    asNonEmptyString(current.fallbackModel) ??
+    asNonEmptyString(current.model)
+  if (!activeId) {
+    return null
+  }
+  let matchedModel: Record<string, unknown> | null = null
+  for (const raw of models) {
+    const entry = asRecord(raw)
+    if (!entry) {
+      continue
+    }
+    const id = asNonEmptyString(entry.id) ?? asNonEmptyString(entry.value)
+    if (id === activeId) {
+      matchedModel = entry
+      break
+    }
+  }
+  const rawLabel = asNonEmptyString(matchedModel?.label)
+  if (!rawLabel) {
+    return null
+  }
+  const modelLabel = stripProviderPrefix(rawLabel)
+  const rawEffort =
+    asNonEmptyString(current.reportedEffort) ??
+    asNonEmptyString(current.effort) ??
+    (current.ultracode === true ? 'ultracode' : null)
+  const effortLabel = formatEffortDisplay(rawEffort, matchedModel)
+  const alreadyIncludesEffort =
+    effortLabel !== null &&
+    (modelLabel.toLowerCase().includes(`(${effortLabel.toLowerCase()})`) ||
+      modelLabel.toLowerCase().endsWith(` ${effortLabel.toLowerCase()}`))
+  const displayLabel =
+    effortLabel && !alreadyIncludesEffort ? `${modelLabel} (${effortLabel})` : modelLabel
+  return {
+    modelLabel,
+    effortLabel: alreadyIncludesEffort ? null : effortLabel,
+    displayLabel,
+    canSwitch: models.length > 1
+  }
 }
 
 /** Extract whether `compact` is in `conversationCommands` from session options replies. */

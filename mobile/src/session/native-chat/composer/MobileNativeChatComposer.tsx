@@ -265,7 +265,9 @@ export function MobileNativeChatComposer({
     commands: menu.commands,
     contextUsage,
     onSend,
-    fieldRef
+    fieldRef,
+    t,
+    onOpenModelPicker: () => pickerState[1]({ page: 'model', refocus: focused })
   })
   const mic = onMicPress ? (
     <MobileNativeChatComposerMic
@@ -288,7 +290,7 @@ export function MobileNativeChatComposer({
     !isAttaching &&
     !micLive &&
     suggestions.length === 0
-  // Idle and empty, the composer is one pill; keep it whole when context usage or /compact is available.
+  // Idle and empty, the composer is one pill; keep it whole when context usage, model, or /compact is available.
   const collapsed =
     composerIdle &&
     !focused &&
@@ -297,6 +299,7 @@ export function MobileNativeChatComposer({
     pickerState[0] == null &&
     modes.context.usage === null &&
     modes.context.onCompact === undefined &&
+    !modes.context.modelLabel &&
     !mobileNativeChatContextNearLimit(modes.context.usage)
   const collapse = useMobileNativeChatComposerCollapse(collapsed)
   const rail = useMobileNativeChatComposerRail(focused && !editSession)

@@ -495,7 +495,8 @@
       "compactConfirmTitle": "压缩当前上下文？",
       "compactConfirmMessage": "将总结较早对话以释放上下文窗口空间，确认执行 /compact？",
       "compactConfirmAction": "立即压缩",
-      "compacting": "压缩中…"
+      "compacting": "压缩中…",
+      "switchModel": "切换模型"
     },
     "composerAttachments": {
       "attachedImage": "已添加的图片",
@@ -11158,8 +11159,13 @@
   },
   "sidebarQuota": {
     "title": "配额余量",
+    "detailTitle": "配额余量详情",
     "empty": "暂无配额数据",
     "refresh": "刷新配额",
+    "openDetails": "查看配额详情",
+    "close": "关闭",
+    "weekShort": "周",
+    "remainingLabel": "剩余",
     "remaining": "余 {{percent}}%",
     "resetsIn": "{{time}}后重置"
   }

@@ -8,7 +8,58 @@ import {
 } from '../session/tabs/unsaved-draft-close-confirm'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
-import type { TappedSessionTab } from './build8-context-tap'
+import type { TappedContextUsage, TappedSessionModel, TappedSessionTab } from './build8-context-tap'
+import type { CompatContextSummary } from './compat-build8-config'
+
+/** Merge newly tapped context usage, compacting state, and model metadata into a CompatContextSummary. */
+export function mergeCompatContextSummary(args: {
+  readonly prev: CompatContextSummary | null
+  readonly sessionId: string
+  readonly extracted: TappedContextUsage | null
+  readonly compactingState: boolean | null
+  readonly compactSupported: boolean | undefined
+  readonly cachedModel: TappedSessionModel | null
+}): CompatContextSummary {
+  const { prev, sessionId, extracted, compactingState, compactSupported, cachedModel } = args
+  const base: CompatContextSummary =
+    prev && prev.sessionId === sessionId
+      ? prev
+      : {
+          sessionId,
+          usedTokens: null,
+          windowTokens: null,
+          percentage: null,
+          canCompact: compactSupported ?? true,
+          compacting: false,
+          modelLabel: cachedModel?.displayLabel ?? null,
+          canSwitchModel: cachedModel?.canSwitch ?? false
+        }
+  const nextPercentage = extracted ? extracted.percentage : base.percentage
+  const nextUsed = extracted ? extracted.usedTokens : base.usedTokens
+  const nextWindow = extracted ? extracted.windowTokens : base.windowTokens
+  const usageChanged =
+    extracted !== null &&
+    (nextUsed !== base.usedTokens ||
+      base.percentage === null ||
+      nextPercentage === null ||
+      Math.round(nextPercentage) !== Math.round(base.percentage))
+  const nextCompacting =
+    compactingState !== null
+      ? compactingState
+      : base.compacting && usageChanged
+        ? false
+        : base.compacting
+  return {
+    sessionId,
+    usedTokens: nextUsed,
+    windowTokens: nextWindow,
+    percentage: nextPercentage,
+    canCompact: compactSupported ?? base.canCompact,
+    compacting: nextCompacting,
+    modelLabel: cachedModel?.displayLabel ?? base.modelLabel ?? null,
+    canSwitchModel: cachedModel?.canSwitch ?? base.canSwitchModel ?? false
+  }
+}
 
 /** Activate a session tab on the host with caller/user intent so WebShell updates immediately. */
 export function activateCompatSessionTab(

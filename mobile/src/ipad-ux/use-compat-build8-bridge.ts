@@ -15,16 +15,19 @@ import {
   extractCompactSupportFromPayload,
   extractCompactingStateFromPayload,
   extractContextUsageFromPayload,
+  extractSessionModelFromPayload,
   extractSessionTabsFromList,
   extractWorktreeIdFromPathname,
   parseSessionHref,
   rewriteBotMainRowRouteHref,
+  type TappedSessionModel,
   type TappedSessionTab
 } from './build8-context-tap'
 import {
   activateCompatSessionTab,
   cycleCompatSessionTab,
   interceptCompatTabCloseError,
+  mergeCompatContextSummary,
   promptAndRunCompatCompact
 } from './compat-build8-actions'
 import {
@@ -100,6 +103,7 @@ export function useCompatBuild8Bridge(args: {
     extractAgentSessionIdFromPaneKey(initialParams.paneKey)
   )
   const compactSupportBySessionRef = useRef<Map<string, boolean>>(new Map())
+  const modelBySessionRef = useRef<Map<string, TappedSessionModel>>(new Map())
   const tabsByWorktreeRef = useRef<Map<string, readonly TappedSessionTab[]>>(new Map())
   const activeTabIdByWorktreeRef = useRef<Map<string, string>>(new Map())
   const compactTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -191,48 +195,31 @@ export function useCompatBuild8Bridge(args: {
     const extracted = extractContextUsageFromPayload(payload)
     const compactingState = extractCompactingStateFromPayload(payload)
     const compactSupport = extractCompactSupportFromPayload(payload)
+    const modelInfo = extractSessionModelFromPayload(payload)
     if (compactSupport !== null) {
       compactSupportBySessionRef.current.set(sessionId, compactSupport)
     }
-    if (!extracted && compactingState === null && compactSupport !== true) {
+    if (modelInfo !== null) {
+      modelBySessionRef.current.set(sessionId, modelInfo)
+    }
+    if (!extracted && compactingState === null && compactSupport !== true && !modelInfo) {
       return
     }
-    setContextSummary((prev) => {
-      const base =
-        prev && prev.sessionId === sessionId
-          ? prev
-          : {
-              sessionId,
-              usedTokens: null,
-              windowTokens: null,
-              percentage: null,
-              canCompact: compactSupportBySessionRef.current.get(sessionId) ?? true,
-              compacting: false
-            }
-      const nextPercentage = extracted ? extracted.percentage : base.percentage
-      const nextUsed = extracted ? extracted.usedTokens : base.usedTokens
-      const nextWindow = extracted ? extracted.windowTokens : base.windowTokens
-      const usageChanged =
-        extracted !== null &&
-        (nextUsed !== base.usedTokens ||
-          base.percentage === null ||
-          nextPercentage === null ||
-          Math.round(nextPercentage) !== Math.round(base.percentage))
-      const nextCompacting =
-        compactingState !== null
-          ? compactingState
-          : base.compacting && usageChanged
-            ? false
-            : base.compacting
-      return {
+    if (activeSessionIdRef.current && sessionId !== activeSessionIdRef.current) {
+      return
+    }
+    const cachedModel = modelBySessionRef.current.get(sessionId) ?? null
+    const compactSupported = compactSupportBySessionRef.current.get(sessionId)
+    setContextSummary((prev) =>
+      mergeCompatContextSummary({
+        prev,
         sessionId,
-        usedTokens: nextUsed,
-        windowTokens: nextWindow,
-        percentage: nextPercentage,
-        canCompact: compactSupportBySessionRef.current.get(sessionId) ?? base.canCompact,
-        compacting: nextCompacting
-      }
-    })
+        extracted,
+        compactingState,
+        compactSupported,
+        cachedModel
+      })
+    )
   }, [])
 
   const syncTabsForWorktree = useCallback(
@@ -310,11 +297,13 @@ export function useCompatBuild8Bridge(args: {
         return
       }
 
-      // P0-5: Capture contextUsage / compact support from options, history, or readSession RPCs.
+      // P0-5 / Build 9: Capture contextUsage, compact support & current model from session RPCs.
       if (
         response.ok &&
         (method === 'nativeChat.readSession' ||
           method === 'agentSession.options' ||
+          method === 'agentSession.setOptions' ||
+          method === 'agentSession.setModel' ||
           method === 'agentSession.history' ||
           method === 'agentSession.commands')
       ) {

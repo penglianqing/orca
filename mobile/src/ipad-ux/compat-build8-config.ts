@@ -9,6 +9,10 @@ export type CompatContextSummary = {
   readonly percentage: number | null
   readonly canCompact: boolean
   readonly compacting: boolean
+  /** Human-readable current model (+ optional effort), e.g. `Gemini Neon · High`. */
+  readonly modelLabel?: string | null
+  /** True when the session supports opening the model/options picker from this line. */
+  readonly canSwitchModel?: boolean
 }
 
 export type CompatBuild8Config = {
@@ -24,11 +28,16 @@ export type CompatBuild8Config = {
   readonly hideSidebarLabel: string
   readonly dismissDrawerLabel: string
   readonly quotaTitleLabel: string
+  readonly quotaDetailTitleLabel: string
   readonly quotaEmptyLabel: string
   readonly quotaRefreshLabel: string
+  readonly quotaOpenDetailsLabel: string
+  readonly quotaCloseLabel: string
+  readonly quotaResetsInTemplate: string
   readonly contextTitleLabel: string
   readonly compactLabel: string
   readonly compactingLabel: string
+  readonly switchModelLabel: string
 }
 
 export function resolveCompatBuild8Config(args: {
@@ -56,10 +65,15 @@ export function resolveCompatBuild8Config(args: {
     hideSidebarLabel: t('hostScreen.header.hideSidebar', 'Hide sidebar'),
     dismissDrawerLabel: t('components.mountedBottomDrawer.dismissDrawer', 'Dismiss drawer'),
     quotaTitleLabel: t('sidebarQuota.title', 'Quota'),
+    quotaDetailTitleLabel: t('sidebarQuota.detailTitle', 'Usage & Quota'),
     quotaEmptyLabel: t('sidebarQuota.empty', 'No quota data'),
     quotaRefreshLabel: t('sidebarQuota.refresh', 'Refresh quota'),
+    quotaOpenDetailsLabel: t('sidebarQuota.openDetails', 'View quota details'),
+    quotaCloseLabel: t('sidebarQuota.close', 'Close'),
+    quotaResetsInTemplate: t('sidebarQuota.resetsIn', 'resets {{time}}'),
     contextTitleLabel: t('chat.contextUsage.title', 'Context'),
     compactLabel: t('chat.contextUsage.compact', 'Compact'),
-    compactingLabel: t('chat.contextUsage.compacting', 'Compacting…')
+    compactingLabel: t('chat.contextUsage.compacting', 'Compacting…'),
+    switchModelLabel: t('chat.contextUsage.switchModel', 'Switch model')
   }
 }
