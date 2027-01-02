@@ -3,6 +3,7 @@ import { Users } from 'lucide-react-native'
 import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
 import { mobileBotRowLimitAndPane } from '../../bots/mobile-bot-row-line'
 import { useMobileBotUsageLimitStop } from '../../bots/core/use-mobile-bot-usage-limit-stop'
+import { chatPaneKey } from '#shared/agent-session/view/chat-pane-address'
 import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
 import { MobileBotRowView } from '../../bots/MobileBotRowView'
 import { intlLocaleFor } from '../../i18n/ui-intl-locale'
@@ -59,6 +60,12 @@ function HomeBotRowComponent(props: {
   const { row } = props
   const surface = props.grouped ? colors.sheetGroup : undefined
   const { limitText, previewPaneKey } = useHomeBotRowLimit(row, intlLocale)
+  const targetPaneKey =
+    row.kind === 'bot'
+      ? row.bot.chatSessionId
+        ? chatPaneKey(row.bot.chatSessionId)
+        : undefined
+      : previewPaneKey
   const state = botFaceState(row, NO_ASKS, row.needsYou > 0)
   // Counted asks stay off the line, as in the Bots tab: the ring says it asks.
   const said = limitText ?? homeBotPreview(row, t, intlLocale)
@@ -85,7 +92,7 @@ function HomeBotRowComponent(props: {
       age={row.age}
       dimmed={state === 'asleep'}
       divider={props.divider}
-      onPress={() => props.onOpen(row, previewPaneKey)}
+      onPress={() => props.onOpen(row, targetPaneKey)}
       titleMark={
         row.kind === 'shared' ? (
           <Users size={14} color={colors.textSecondary} accessibilityLabel={row.preview} />

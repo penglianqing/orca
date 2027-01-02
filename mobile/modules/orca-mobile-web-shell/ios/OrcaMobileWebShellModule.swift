@@ -110,7 +110,7 @@ public class OrcaMobileWebShellModule: Module {
     }
 
     View(OrcaMobileWebShellView.self) {
-      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange", "onCompatDrawingAction", "onCompatAnnotateRequest", "onCompatVncEvent", "onCompatIpadUxEvent")
+      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange", "onCompatDrawingAction", "onCompatAnnotateRequest", "onCompatVncEvent", "onCompatIpadUxEvent", "onCompatBuild8Event")
 
       Prop("generationDirectory") { (view: OrcaMobileWebShellView, value: String) in
         view.setGenerationDirectory(value)
@@ -150,6 +150,19 @@ public class OrcaMobileWebShellModule: Module {
 
       Prop("compatIpadUxConfig") { (view: OrcaMobileWebShellView, value: [String: String]?) in
         view.setCompatIpadUxConfig(value)
+      }
+
+      Prop("compatBuild8Config") { (view: OrcaMobileWebShellView, value: [String: String]?) in
+        view.setCompatBuild8Config(value)
+      }
+
+      AsyncFunction("focusCompatComposer") { (view: OrcaMobileWebShellView, promise: Promise) in
+        view.focusCompatComposer(promise: promise)
+      }
+
+      AsyncFunction("dispatchCompatShortcut") {
+        (view: OrcaMobileWebShellView, action: String, promise: Promise) in
+        view.dispatchCompatShortcut(action, promise: promise)
       }
 
       AsyncFunction("postBridgeMessage") {

@@ -1,5 +1,6 @@
 import { Plus, ListFilter } from 'lucide-react-native'
-import { BottomSearchBar } from '../components/nav-bar/BottomSearchBar'
+import { SidebarQuotaBar } from '../quota/SidebarQuotaBar'
+import { useCompactHostQuota } from '../quota/use-compact-host-quota'
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useCalmConnectionState } from '../transport/connection/calm-connection-state'
@@ -24,7 +25,7 @@ function workspaceOptionsAccessibilityLabel(t: Translate, count: number): string
       )
 }
 
-// The host list's bar under the thumb: Workspace options, search (bots and workspaces) and New workspace.
+// The host list's bottom-left bar: Workspace options, live Token/Quota remaining (replacing search), and New workspace.
 export function HostBottomBar({
   controller,
   onCoveredHeightChange
@@ -33,18 +34,28 @@ export function HostBottomBar({
   onCoveredHeightChange: (height: number) => void
 }) {
   const t = useMobileTranslation()
-  const { actions, activeFilterCount, connState, hidden, hostId, insets, lastConnectedAt, state } =
-    controller
+  const {
+    actions,
+    activeFilterCount,
+    client,
+    connState,
+    hidden,
+    hostId,
+    insets,
+    lastConnectedAt,
+    state
+  } = controller
   // As the header says it: a drop that heals in a few seconds moves nothing under the thumb.
   const shownConnState = useCalmConnectionState(connState, lastConnectedAt, hostId)
+  const quota = useCompactHostQuota({ hostId, client, connState, lastConnectedAt })
   return (
-    <BottomSearchBar
-      value={state.search}
-      onChangeText={state.setSearch}
-      placeholder={t('hostScreen.hostBottomBar.search', 'Search')}
+    <SidebarQuotaBar
+      summary={quota.summary}
+      refreshing={quota.refreshing}
+      connected={quota.connected}
+      onRefresh={quota.refresh}
       bottomInset={insets.bottom}
       hidden={hidden}
-      inColumn
       leading={{
         icon: ListFilter,
         accessibilityLabel: workspaceOptionsAccessibilityLabel(t, activeFilterCount),

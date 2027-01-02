@@ -17,6 +17,10 @@ import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useBackClaim } from '../navigation/use-back-claim'
 import { useClipboardWriter } from '../platform/clipboard/clipboard'
 import { triggerError, triggerSelection } from '../platform/haptics/haptics'
+import {
+  dispatchHardwareKeyboardShortcut,
+  useHardwareKeyboardShortcut
+} from '../platform/keyboard/hardware-keyboard'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import {
   applyBigBangDragSelection,
@@ -67,6 +71,16 @@ export function MobileBigBangModal({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [dragging, setDragging] = useState(false)
   const [copiedToast, setCopiedToast] = useState(false)
+
+  useHardwareKeyboardShortcut(
+    'escape',
+    () => {
+      onClose()
+      // Restore focus to the chat composer right after dismissing Big Bang.
+      setTimeout(() => dispatchHardwareKeyboardShortcut('focusComposer'), 60)
+    },
+    visible
+  )
 
   const selectedIdsRef = useRef(selectedIds)
   selectedIdsRef.current = selectedIds
@@ -178,7 +192,13 @@ export function MobileBigBangModal({
       }
       session.lastHitId = hitId
       setSelectedIds(
-        applyBigBangDragSelection(orderedIds, session.baseline, session.anchorId, hitId, session.mode)
+        applyBigBangDragSelection(
+          orderedIds,
+          session.baseline,
+          session.anchorId,
+          hitId,
+          session.mode
+        )
       )
     },
     [beginDragAt, orderedIds]
@@ -261,8 +281,14 @@ export function MobileBigBangModal({
   }
 
   const isCompactWidth = windowDimensions.width < 520
-  const maxCardWidth = Math.min(720, Math.max(300, windowDimensions.width - insets.left - insets.right - (isCompactWidth ? 20 : 48)))
-  const maxCardHeight = Math.min(760, Math.max(360, Math.round((windowDimensions.height - insets.top - insets.bottom) * 0.86)))
+  const maxCardWidth = Math.min(
+    720,
+    Math.max(300, windowDimensions.width - insets.left - insets.right - (isCompactWidth ? 20 : 48))
+  )
+  const maxCardHeight = Math.min(
+    760,
+    Math.max(360, Math.round((windowDimensions.height - insets.top - insets.bottom) * 0.86))
+  )
 
   return (
     <Modal

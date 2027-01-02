@@ -491,7 +491,11 @@
       "title": "上下文",
       "left": "上下文剩餘 {{percent}}%",
       "used": "已用 {{percent}}%",
-      "compact": "壓縮"
+      "compact": "壓縮",
+      "compactConfirmTitle": "壓縮目前上下文？",
+      "compactConfirmMessage": "將總結較早對話以釋放上下文視窗空間，確認執行 /compact？",
+      "compactConfirmAction": "立即壓縮",
+      "compacting": "壓縮中…"
     },
     "composerAttachments": {
       "attachedImage": "已附加的圖片",
@@ -4979,7 +4983,14 @@
       "chatNameEmpty": "聊天名稱不可空白",
       "chatRenameChangedElsewhere": "此聊天已在其他位置重新命名。",
       "chatRenameNotConfirmed": "請重試。",
-      "terminalRenameNotConfirmed": "請先確認終端機目前的名稱，再試一次。"
+      "terminalRenameNotConfirmed": "請先確認終端機目前的名稱，再試一次。",
+      "closeFailedUnsavedDraft": "此分頁有未儲存的草稿，請先儲存或確認放棄後再關閉。",
+      "closeFailedNotFound": "此分頁已關閉或不存在。",
+      "unsavedDraftTitle": "存在未儲存的變更",
+      "unsavedDraftMessage": "此分頁有未儲存的草稿，請選擇儲存或放棄變更後再關閉。",
+      "saveAndClose": "儲存並關閉",
+      "discardAndClose": "放棄變更並關閉",
+      "saveBeforeCloseFailed": "儲存失敗，可在桌面端儲存或選擇放棄變更並關閉。"
     },
     "useContentCreateActions": {
       "browserCommandFailed": "瀏覽器命令執行失敗",
@@ -11144,5 +11155,12 @@
       "snoozeBody": "它會在你選的時間回來，需要你時會提前回來。",
       "open": "開啟討論串"
     }
+  },
+  "sidebarQuota": {
+    "title": "配額餘量",
+    "empty": "暫無配額資料",
+    "refresh": "重新整理配額",
+    "remaining": "餘 {{percent}}%",
+    "resetsIn": "{{time}}後重設"
   }
 }

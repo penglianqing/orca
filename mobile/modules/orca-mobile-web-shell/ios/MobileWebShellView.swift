@@ -12,6 +12,7 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   let onCompatAnnotateRequest = EventDispatcher()
   let onCompatVncEvent = EventDispatcher()
   let onCompatIpadUxEvent = EventDispatcher()
+  let onCompatBuild8Event = EventDispatcher()
 
   private let backEdgeSwipe = MobileWebShellBackEdgeSwipe()
   private let interactiveKeyboardDismiss = MobileWebShellInteractiveKeyboardDismiss()
@@ -25,6 +26,60 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
   private var compatDrawingConfig: [String: String]?
   private var compatVncConfig: [String: String]?
   private var compatIpadUxConfig: [String: String]?
+  private var compatBuild8Config: [String: String]?
+
+  override var keyCommands: [UIKeyCommand]? {
+    guard compatBuild8Config?["enabled"] == "1" else {
+      return super.keyCommands
+    }
+    var commands: [UIKeyCommand] = []
+    let specs: [(String, UIKeyModifierFlags, Selector, String)] = [
+      (UIKeyCommand.inputEscape, [], #selector(handleShortcutEscape), "Close Overlay"),
+      ("b", [.command], #selector(handleShortcutToggleSidebar), "Toggle Sidebar"),
+      ("\\", [.command], #selector(handleShortcutToggleSidebar), "Toggle Sidebar"),
+      ("l", [.command], #selector(handleShortcutFocusComposer), "Focus Chat Input"),
+      ("[", [.command, .shift], #selector(handleShortcutPrevTab), "Previous Tab"),
+      ("]", [.command, .shift], #selector(handleShortcutNextTab), "Next Tab"),
+      (UIKeyCommand.inputUpArrow, [.command, .alternate], #selector(handleShortcutPrevWorkspace), "Previous Workspace"),
+      (UIKeyCommand.inputDownArrow, [.command, .alternate], #selector(handleShortcutNextWorkspace), "Next Workspace"),
+    ]
+    for (input, modifiers, action, title) in specs {
+      let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: modifiers)
+      if #available(iOS 15.0, *) {
+        command.wantsPriorityOverSystemBehavior = true
+      }
+      commands.append(command)
+    }
+    return commands
+  }
+
+  @objc private func handleShortcutEscape() {
+    document?.dispatchCompatShortcut("escape")
+  }
+
+  @objc private func handleShortcutToggleSidebar() {
+    document?.dispatchCompatShortcut("toggleSidebar")
+  }
+
+  @objc private func handleShortcutFocusComposer() {
+    document?.dispatchCompatShortcut("focusComposer")
+  }
+
+  @objc private func handleShortcutPrevTab() {
+    document?.dispatchCompatShortcut("prevTab")
+  }
+
+  @objc private func handleShortcutNextTab() {
+    document?.dispatchCompatShortcut("nextTab")
+  }
+
+  @objc private func handleShortcutPrevWorkspace() {
+    document?.dispatchCompatShortcut("prevWorkspace")
+  }
+
+  @objc private func handleShortcutNextWorkspace() {
+    document?.dispatchCompatShortcut("nextWorkspace")
+  }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -93,6 +148,10 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
     compatIpadUxConfig = value
     document?.setCompatIpadUxConfig(value)
   }
+  func setCompatBuild8Config(_ value: [String: String]?) {
+    compatBuild8Config = value
+    document?.setCompatBuild8Config(value)
+  }
   func setGenerationDirectory(_ value: String) {
     generationDirectory = value
   }
@@ -121,6 +180,24 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
     document.setCompatDrawingConfig(compatDrawingConfig)
     document.setCompatVncConfig(compatVncConfig)
     document.setCompatIpadUxConfig(compatIpadUxConfig)
+    document.setCompatBuild8Config(compatBuild8Config)
+  }
+
+  func focusCompatComposer(promise: Promise) {
+    guard let document else {
+      promise.resolve(false)
+      return
+    }
+    document.focusCompatComposer(promise: promise)
+  }
+
+  func dispatchCompatShortcut(_ action: String, promise: Promise) {
+    guard let document else {
+      promise.resolve(false)
+      return
+    }
+    document.dispatchCompatShortcut(action)
+    promise.resolve(true)
   }
 
   func postBridgeMessage(_ json: String, promise: Promise) throws {
@@ -172,5 +249,9 @@ final class OrcaMobileWebShellView: ExpoView, MobileWebShellDocumentSink {
 
   func documentCompatIpadUxEvent(_ payload: [String: Any]) {
     onCompatIpadUxEvent(payload)
+  }
+
+  func documentCompatBuild8Event(_ payload: [String: Any]) {
+    onCompatBuild8Event(payload)
   }
 }

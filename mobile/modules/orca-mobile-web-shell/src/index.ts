@@ -129,6 +129,34 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
       text: string
     }>
   ) => void
+  // iPad Build 8 stock-bundle compat: bot home chat, hide other workspaces, unsaved draft close, quota bar, context+/compact, keyboard shortcuts.
+  compatBuild8Config?: {
+    readonly enabled: '1' | '0'
+    readonly colorScheme: 'dark' | 'light'
+    readonly botHomeChatsJson: string
+    readonly quotaJson: string
+    readonly contextJson: string
+    readonly suppressCloseToastUntil: string
+    readonly otherWorkspacesLabel: string
+    readonly searchPlaceholder: string
+    readonly showSidebarLabel: string
+    readonly hideSidebarLabel: string
+    readonly dismissDrawerLabel: string
+    readonly quotaTitleLabel: string
+    readonly quotaEmptyLabel: string
+    readonly quotaRefreshLabel: string
+    readonly contextTitleLabel: string
+    readonly compactLabel: string
+    readonly compactingLabel: string
+  } | null
+  onCompatBuild8Event?: (
+    event: NativeSyntheticEvent<
+      | { action: 'sidebarRowClick'; kind: 'main' | 'child'; label?: string }
+      | { action: 'refreshQuota' }
+      | { action: 'requestCompact'; sessionId?: string }
+      | { action: 'shortcut'; shortcut: string; handledInDom?: boolean }
+    >
+  ) => void
 }
 
 /** What a ref on the view carries. Expo puts the view's functions on the component prototype. */
@@ -141,6 +169,8 @@ export type OrcaMobileWebShellViewHandle = {
     base64: string | null,
     mimeType: string | null
   ) => Promise<boolean>
+  focusCompatComposer?: () => Promise<boolean>
+  dispatchCompatShortcut?: (action: string) => Promise<boolean>
 }
 
 // Render activated generation at private origin; retry by remounting under a new key to reinstall fences. postBridgeMessage cannot report load success.

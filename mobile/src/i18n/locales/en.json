@@ -3644,7 +3644,14 @@
       "chatNameEmpty": "A chat name can't be empty",
       "chatRenameChangedElsewhere": "The chat was renamed elsewhere.",
       "chatRenameNotConfirmed": "Try again.",
-      "terminalRenameNotConfirmed": "Check the current terminal name before trying again."
+      "terminalRenameNotConfirmed": "Check the current terminal name before trying again.",
+      "closeFailedUnsavedDraft": "This tab has unsaved changes. Save or discard them before closing.",
+      "closeFailedNotFound": "This tab is already closed or no longer exists.",
+      "unsavedDraftTitle": "Unsaved changes",
+      "unsavedDraftMessage": "This tab has unsaved changes. Save or discard them before closing.",
+      "saveAndClose": "Save & Close",
+      "discardAndClose": "Discard & Close",
+      "saveBeforeCloseFailed": "Could not save changes before closing. Discard changes or save on desktop."
     },
     "useContentCreateActions": {
       "noteCreateFailed": "Failed to create markdown note",
@@ -4246,7 +4253,11 @@
       "title": "Context",
       "left": "{{percent}}% context left",
       "used": "{{percent}}% used",
-      "compact": "Compact"
+      "compact": "Compact",
+      "compactConfirmTitle": "Compact context?",
+      "compactConfirmMessage": "Summarize earlier messages to free context window space.",
+      "compactConfirmAction": "Compact now",
+      "compacting": "Compacting…"
     },
     "composerAttachments": {
       "file": "File",
@@ -11146,5 +11157,12 @@
       "snoozeBody": "It comes back at the time you pick, or sooner if it needs you.",
       "open": "Open Threads"
     }
+  },
+  "sidebarQuota": {
+    "title": "Quota",
+    "empty": "No quota data",
+    "refresh": "Refresh quota",
+    "remaining": "{{percent}}% left",
+    "resetsIn": "resets {{time}}"
   }
 }

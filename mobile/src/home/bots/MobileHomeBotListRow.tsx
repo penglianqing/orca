@@ -1,6 +1,7 @@
 import { Pin, Users } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { chatPaneKey } from '#shared/agent-session/view/chat-pane-address'
 import { intlLocaleFor } from '../../i18n/ui-intl-locale'
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
 import { LitRow } from '../../components/list/LitRow'
@@ -55,6 +56,14 @@ function HomeBotListRowComponent(props: {
   const styles = useThemedStyles(stylesSheet)
   const { row, state, ask } = props
   const { limitText, previewPaneKey } = useHomeBotRowLimit(row, intlLocale)
+  const targetPaneKey =
+    row.kind === 'bot'
+      ? row.bot.chatSessionId
+        ? chatPaneKey(row.bot.chatSessionId)
+        : undefined
+      : ask
+        ? undefined
+        : previewPaneKey
   // Asks it can't word stay off this list's lines: it says what it last did, not a count.
   const said = ask?.text ?? limitText ?? homeBotPreview(row, t, intlLocale)
   // A shared agent runs on its owner's computer, so its line names none.
@@ -91,8 +100,8 @@ function HomeBotListRowComponent(props: {
           .filter(Boolean)
           .join(', ')}
         aria-current={beside || undefined}
-        // The line of an asking bot names its ask, not the chat it last spoke in.
-        onPress={() => props.onOpen(row, ask ? undefined : previewPaneKey)}
+        // Clicking a bot's main row always opens Home Chat; groups and shared rows keep existing behavior.
+        onPress={() => props.onOpen(row, targetPaneKey)}
         style={({ pressed }) => [
           styles.row,
           props.nested && { paddingLeft: NESTED_INSET },

@@ -3,8 +3,11 @@ import { Platform } from 'react-native'
 import {
   OrcaIpadUx,
   type OrcaHardwareKeyboardModifiersEvent,
+  type OrcaHardwareKeyboardShortcutAction,
   type OrcaHardwareKeyboardState
 } from '../../../modules/orca-ipad-ux/src/index'
+
+export type { OrcaHardwareKeyboardShortcutAction }
 
 const EMPTY_MODIFIERS: OrcaHardwareKeyboardModifiersEvent = {
   shift: false,
@@ -142,4 +145,76 @@ export function useHardwareKeyboardComposerState(options: {
   }, [enabled])
 
   return { connected, modifiers }
+}
+
+const VALID_SHORTCUT_ACTIONS = new Set<OrcaHardwareKeyboardShortcutAction>([
+  'escape',
+  'toggleSidebar',
+  'focusComposer',
+  'prevTab',
+  'nextTab',
+  'prevWorkspace',
+  'nextWorkspace'
+])
+
+type ShortcutListener = (action: OrcaHardwareKeyboardShortcutAction) => void
+const shortcutListeners = new Set<ShortcutListener>()
+let nativeShortcutSubscription: { remove?: () => void } | null = null
+let lastShortcutKey = ''
+let lastShortcutAt = 0
+const SHORTCUT_DEDUP_MS = 140
+
+function ensureNativeShortcutSubscription(): void {
+  if (nativeShortcutSubscription || Platform.OS !== 'ios' || !OrcaIpadUx?.addListener) {
+    return
+  }
+  nativeShortcutSubscription = OrcaIpadUx.addListener('onHardwareKeyboardShortcut', (event) => {
+    const action = event?.action
+    if (action && VALID_SHORTCUT_ACTIONS.has(action)) {
+      dispatchHardwareKeyboardShortcut(action)
+    }
+  })
+}
+
+export function dispatchHardwareKeyboardShortcut(action: OrcaHardwareKeyboardShortcutAction): void {
+  const now = Date.now()
+  if (action === lastShortcutKey && now - lastShortcutAt < SHORTCUT_DEDUP_MS) {
+    return
+  }
+  lastShortcutKey = action
+  lastShortcutAt = now
+  for (const listener of shortcutListeners) {
+    listener(action)
+  }
+}
+
+/**
+ * Subscribe to global iPad hardware keyboard shortcuts (Esc, Cmd+B / Cmd+\, Cmd+L,
+ * Cmd+Shift+[/], Cmd+Option+Up/Down) with built-in 140ms deduplication.
+ */
+export function useHardwareKeyboardShortcut(
+  action: OrcaHardwareKeyboardShortcutAction | readonly OrcaHardwareKeyboardShortcutAction[],
+  handler: (matched: OrcaHardwareKeyboardShortcutAction) => void,
+  enabled = true
+): void {
+  const handlerRef = useRef(handler)
+  handlerRef.current = handler
+  const actionKey: string = typeof action === 'string' ? action : action.join(',')
+
+  useEffect(() => {
+    if (!enabled) {
+      return
+    }
+    ensureNativeShortcutSubscription()
+    const allowed = new Set(actionKey.split(','))
+    const listener: ShortcutListener = (received) => {
+      if (allowed.has(received)) {
+        handlerRef.current(received)
+      }
+    }
+    shortcutListeners.add(listener)
+    return () => {
+      shortcutListeners.delete(listener)
+    }
+  }, [actionKey, enabled])
 }

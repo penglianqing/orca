@@ -187,13 +187,12 @@ function WorktreeListRowComponent({
           view={view}
           isReadOnly={isReadOnly}
           pairedHostId={pairedHostId}
-          // Open the chat the row previews when it names a side chat or thread; otherwise Home Chat.
-          onPress={(previewPaneKey) => {
-            const targetPaneKey =
-              previewPaneKey ??
-              (view.botFacts?.line.chatSessionId
-                ? chatPaneKey(view.botFacts.line.chatSessionId)
-                : undefined)
+          // Clicking a bot's main row always opens its Home Chat (ignoring side-chat previewPaneKey).
+          // Expanded child rows in MobileBotChatRows continue to open their specific child sessions.
+          onPress={() => {
+            const targetPaneKey = view.botFacts?.line.chatSessionId
+              ? chatPaneKey(view.botFacts.line.chatSessionId)
+              : undefined
             if (targetPaneKey && onAgentPress) {
               onAgentPress(item, targetPaneKey)
             } else {
@@ -414,7 +413,10 @@ function WorktreeListRowComponent({
                     guardPress(() => onVncPress(item))()
                   }}
                 >
-                  <Monitor size={12} color={vncActive ? colors.textPrimary : colors.textSecondary} />
+                  <Monitor
+                    size={12}
+                    color={vncActive ? colors.textPrimary : colors.textSecondary}
+                  />
                   <Text
                     style={[styles.vncShortcutLabel, vncActive && styles.vncShortcutLabelActive]}
                     numberOfLines={1}

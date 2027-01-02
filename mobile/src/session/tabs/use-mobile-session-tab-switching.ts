@@ -4,6 +4,7 @@ import type {
 } from './mobile-session-tab-switching-scope'
 import { keepsTerminalPaneVisible } from '../../terminal/session/pane-layout/mobile-terminal-pane-layout'
 import { useCallback } from 'react'
+import { useHardwareKeyboardShortcut } from '../../platform/keyboard/hardware-keyboard'
 import { STARTUP_CWD_FALLBACK_SENTENCE } from '#shared/shell/launch/startup-cwd-fallback'
 import { isCachedActiveDocumentRetap } from '../../files/session-documents/mobile-session-active-document-retap'
 import { isRpcDeliveryUnknown } from '../../transport/rpc/rpc-delivery-ambiguity'
@@ -376,5 +377,17 @@ export function useMobileSessionTabSwitching(scope: MobileSessionTabSwitchingSco
     [pendingTab, setPendingTab, showSessionTab]
   )
   switchSessionTabRef.current = switchSessionTab
+  useHardwareKeyboardShortcut(['prevTab', 'nextTab'], (action) => {
+    if (sessionTabs.length < 2) {
+      return
+    }
+    const currentIndex = sessionTabs.findIndex((tab) => tab.id === activeSessionTabIdRef.current)
+    const base = Math.max(currentIndex, 0)
+    const delta = action === 'nextTab' ? 1 : -1
+    const target = sessionTabs[(base + delta + sessionTabs.length) % sessionTabs.length]
+    if (target) {
+      switchSessionTab(target, { wakeWslDistro: true })
+    }
+  })
   return { switchTab, switchSessionTab }
 }

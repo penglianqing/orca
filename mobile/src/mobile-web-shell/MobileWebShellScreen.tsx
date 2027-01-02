@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
@@ -27,17 +27,10 @@ import { usePublishKeyboardInset } from './page-geometry/use-publish-keyboard-in
 import { useNativeDeviceVerbs } from '../platform/use-native-device-verbs'
 import { useNativeHostFileVerbs } from '../platform/host-file-handoff/use-native-host-file-verbs'
 import { useSupportedVideoSave } from '../platform/file-sharing/native-file-share'
-import {
-  isNativePencilKitAnnotationSupported,
-  isNativePencilKitDrawingSupported,
-  useSupportedDrawing
-} from '../platform/drawing/native-pencilkit'
+import { useSupportedDrawing } from '../platform/drawing/native-pencilkit'
 import { createCompatDrawingArm } from '../platform/drawing/compat-drawing-arm'
-import { resolveCompatDrawingConfig } from '../platform/drawing/compat-drawing-config'
 import { useCompatAnnotateHandler } from '../platform/drawing/use-compat-annotate-handler'
-import { useCompatVncBridge } from '../vnc/use-compat-vnc-bridge'
-import { resolveCompatIpadUxConfig } from '../bigbang/compat-ipad-ux-config'
-import { MobileBigBangModal } from '../bigbang/MobileBigBangModal'
+import { useShellCompatLayer } from '../ipad-ux/use-shell-compat-layer'
 import { useNativeImageActions } from '../platform/image-actions/native-image-actions'
 import { processDeviceStore } from '../device-store/device-store'
 import { serveDeviceStoreVerb } from './native-capabilities/device-store-verb-server'
@@ -320,24 +313,17 @@ export function MobileWebShellScreen({
 
   const videoGrants = useSupportedVideoSave({ routeGrants, pageRouteGrants })
   const effectiveGrants = useSupportedDrawing(videoGrants)
-  const compatDrawingConfig = useMemo(
-    () =>
-      resolveCompatDrawingConfig({
-        drawingSupported: isNativePencilKitDrawingSupported(),
-        annotateSupported: isNativePencilKitAnnotationSupported(),
-        routeGrants: effectiveGrants.routeGrants,
-        t
-      }),
-    [effectiveGrants.routeGrants, t]
-  )
-  const compatVnc = useCompatVncBridge({
+  const publishRouteRef = useRef<((next: BridgeInitRoute) => void) | null>(null)
+  const compat = useShellCompatLayer({
     hostId,
-    initialPathname: pageRoute.pathname,
-    initialParams: pageRoute.params,
-    t
+    colorScheme,
+    pageRoute,
+    routeGrants: effectiveGrants.routeGrants,
+    overlay,
+    t,
+    compatDrawingArm,
+    publishRouteRef
   })
-  const compatIpadUxConfig = useMemo(() => resolveCompatIpadUxConfig(t), [t])
-  const [compatBigBangText, setCompatBigBangText] = useState<string | null>(null)
 
   const bridge = useMobileWebShellBridge({
     hostId,
@@ -378,7 +364,7 @@ export function MobileWebShellScreen({
     onPageBackClaim: reportPageBackClaim,
     // A caller that tracks the location takes it; pages from #34484 desktops report it only for a fold to reopen.
     onPageLocation: (href, trail) => {
-      compatVnc.recordPageLocation(href)
+      compat.recordPageLocation(href)
       const place = openTarget.recordLocation(href, trail)
       return onPageLocation ? onPageLocation(href) : holdPageLocation(place, ownsHostArea)
     },
@@ -405,8 +391,10 @@ export function MobileWebShellScreen({
     },
     onNavigate: (href, replace) => {
       notePageTap()
-      openPageRoute(keepPairConfirmServerName(href), replace)
+      openPageRoute(compat.rewriteRouteHref(keepPairConfirmServerName(href)), replace)
     },
+    onRpcResponse: compat.handleBridgeRpcResponse,
+    onSubscriptionEvent: compat.handleBridgeSubscriptionEvent,
     serveNativeVerb,
     onExternalLink: openUrlForPage,
     // Reuse the app’s platform haptics mapping; device failures are already swallowed there.
@@ -419,6 +407,7 @@ export function MobileWebShellScreen({
   })
 
   // paneKey changes keep the session mounted; the host deduplicates routes and preserves in-flight frames.
+  publishRouteRef.current = bridge.publishRoute
   useShellPageStorageRefresh(refreshStorage, bridge.publishStorage)
   useEffect(() => bridge.publishRoute(pageRoute), [bridge.publishRoute, pageRoute])
 
@@ -506,7 +495,10 @@ export function MobileWebShellScreen({
       <View style={styles.shellView}>
         <OrcaMobileWebShellView
           key={state.sessionId}
-          ref={compatAnnotate.setShellViewRef}
+          ref={(handle) => {
+            compat.viewRef.current = handle
+            compatAnnotate.setShellViewRef(handle)
+          }}
           // Overlays cannot cover the screen beneath; hide their opaque WebView until first paint.
           style={[styles.shellView, overlay && pageFrame !== 'painted' && styles.unpaintedOverlay]}
           onLayout={pageFold.onShellLayout}
@@ -517,26 +509,9 @@ export function MobileWebShellScreen({
           backEdgeSwipe={backClaimed}
           onBackEdgeSwipe={bridge.sendBack}
           backSwipeProgress={routeGrants.includes(BRIDGE_BACK_SWIPE_PROGRESS_GRANT)}
-          compatDrawingConfig={compatDrawingConfig}
-          onCompatDrawingAction={(event) => {
-            if (event.nativeEvent.action === 'arm') {
-              compatDrawingArm.arm()
-            } else {
-              compatDrawingArm.disarm()
-            }
-          }}
+          {...compat.viewProps}
           onCompatAnnotateRequest={(event) => {
             void compatAnnotate.handleCompatAnnotateRequest(event.nativeEvent)
-          }}
-          compatVncConfig={compatVnc.compatVncConfig}
-          onCompatVncEvent={(event) => {
-            compatVnc.handleCompatVncEvent(event.nativeEvent)
-          }}
-          compatIpadUxConfig={compatIpadUxConfig}
-          onCompatIpadUxEvent={(event) => {
-            if (event.nativeEvent.action === 'openBigBang' && event.nativeEvent.text.trim()) {
-              setCompatBigBangText(event.nativeEvent.text)
-            }
           }}
           onExternalNavigation={(event) => {
             // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
@@ -559,14 +534,7 @@ export function MobileWebShellScreen({
             }
           }}
         />
-        {overlay ? null : compatVnc.overlay}
-        {overlay || !compatBigBangText ? null : (
-          <MobileBigBangModal
-            visible
-            text={compatBigBangText}
-            onClose={() => setCompatBigBangText(null)}
-          />
-        )}
+        {compat.overlays}
       </View>
       {overlay ? null : <ShellPageCover label={openingLabel} visible={pageFrame === 'unpainted'} />}
       {/* A wide window's sidebar, when it is drawn here, has its own. */}

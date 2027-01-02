@@ -55,6 +55,7 @@ import {
 import { useLineageFolds } from '../../home/list-style/use-lineage-folds'
 import { useActiveWorktreeScroll } from '../../hooks/use-active-worktree-scroll'
 import { dragDismissesKeyboard } from '../../platform/keyboard/drag-dismisses-keyboard'
+import { useWorkspaceListKeyboardNav } from '../../ipad-ux/use-workspace-list-keyboard-nav'
 import { SearchScroll } from '../../components/list/SearchScroll'
 import {
   mobileVncWorkspaceKey,
@@ -197,13 +198,14 @@ export function HostWorkspaceList({
   const { byWorkspaceKey: vncBindingsByKey } = useMobileVncBindings(hostId)
   const activeVncWorkspaceKey = useActiveMobileVncWorkspaceKey()
   const vncKeyOf = useCallback(
-    (row: Worktree): string | null => {
-      if (!hostId) {
-        return null
-      }
-      const executionHost = row.hostId?.startsWith('runtime:') ? row.hostId : undefined
-      return mobileVncWorkspaceKey({ hostId, executionHost, worktreeId: row.worktreeId })
-    },
+    (row: Worktree): string | null =>
+      hostId
+        ? mobileVncWorkspaceKey({
+            hostId,
+            executionHost: row.hostId?.startsWith('runtime:') ? row.hostId : undefined,
+            worktreeId: row.worktreeId
+          })
+        : null,
     [hostId]
   )
   const vncHostLabelOf = useCallback(
@@ -214,12 +216,8 @@ export function HostWorkspaceList({
     [vncBindingsByKey, vncKeyOf]
   )
   const isVncActiveOf = useCallback(
-    (row: Worktree): boolean => {
-      if (!activeVncWorkspaceKey) {
-        return false
-      }
-      return vncKeyOf(row) === activeVncWorkspaceKey
-    },
+    (row: Worktree): boolean =>
+      Boolean(activeVncWorkspaceKey && vncKeyOf(row) === activeVncWorkspaceKey),
     [activeVncWorkspaceKey, vncKeyOf]
   )
   // Opening a workspace reads its flag, as arriving at it on the desktop does.
@@ -410,6 +408,12 @@ export function HostWorkspaceList({
       toggleLineage
     ]
   )
+
+  useWorkspaceListKeyboardNav({
+    sections: lineage.sections,
+    openRow,
+    enabled: !controller.hidden
+  })
 
   const offlineHelp =
     offline && isComputerOff(connectionVerdict) ? connectionVerdict.detail : undefined

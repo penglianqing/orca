@@ -15,6 +15,7 @@ import type {
   OrcaMobileWebShellViewHandle,
   OrcaMobileWebShellViewProps
 } from '../../../modules/orca-mobile-web-shell/src/index'
+import type { RpcResponse } from '../../transport/rpc/rpc-wire-types'
 import { useHostClient } from '../../transport/connection/host-client-hooks'
 import { createBridgeDiagnosticReporter } from '../diagnostics/bridge-diagnostic-log'
 import { bridgeDiagnosticLine } from '../diagnostics/shell-bridge-log-lines'
@@ -140,6 +141,12 @@ export type MobileWebShellBridgeArgs = {
   onRouteParamClear: (param: BridgeClearableRouteParam, value: string) => void
   onRouteRefused: (issue: string) => void
   onBinaryFramesDropped: (total: number) => void
+  onRpcResponse?: (
+    method: string,
+    params: unknown,
+    response: RpcResponse
+  ) => Promise<RpcResponse | void> | RpcResponse | void
+  onSubscriptionEvent?: (method: string, params: unknown, payload: unknown) => void
 }
 
 // Use reducer-owned session ids for the bridge; remount ids let native origin checks reject retired-document frames.

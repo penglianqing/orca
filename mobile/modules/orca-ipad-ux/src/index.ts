@@ -1,4 +1,8 @@
-import { requireOptionalNativeModule, type EventSubscription, type NativeModule } from 'expo-modules-core'
+import {
+  requireOptionalNativeModule,
+  type EventSubscription,
+  type NativeModule
+} from 'expo-modules-core'
 
 export type OrcaHardwareKeyboardChangeEvent = {
   readonly connected: boolean
@@ -29,10 +33,24 @@ export type OrcaBigBangParagraph = {
   readonly tokens: readonly OrcaBigBangToken[]
 }
 
+export type OrcaHardwareKeyboardShortcutAction =
+  | 'escape'
+  | 'toggleSidebar'
+  | 'focusComposer'
+  | 'prevTab'
+  | 'nextTab'
+  | 'prevWorkspace'
+  | 'nextWorkspace'
+
+export type OrcaHardwareKeyboardShortcutEvent = {
+  readonly action: OrcaHardwareKeyboardShortcutAction
+}
+
 type OrcaIpadUxEvents = {
   onHardwareKeyboardChange: (event: OrcaHardwareKeyboardChangeEvent) => void
   onHardwareKeyboardModifiersChange: (event: OrcaHardwareKeyboardModifiersEvent) => void
   onHardwareKeyboardCmdEnter: () => void
+  onHardwareKeyboardShortcut: (event: OrcaHardwareKeyboardShortcutEvent) => void
 }
 
 declare class OrcaIpadUxNativeModule extends NativeModule<OrcaIpadUxEvents> {
@@ -46,5 +64,4 @@ export type OrcaIpadUxEventSubscription = EventSubscription
 /**
  * Null on Android, the web, Vitest, and binaries built before the module existed.
  */
-export const OrcaIpadUx =
-  requireOptionalNativeModule<OrcaIpadUxNativeModule>('OrcaIpadUx')
+export const OrcaIpadUx = requireOptionalNativeModule<OrcaIpadUxNativeModule>('OrcaIpadUx')

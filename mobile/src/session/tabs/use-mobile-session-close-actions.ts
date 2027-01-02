@@ -3,7 +3,13 @@ import {
   SESSION_TABS_CONTINUE_TERMINAL_IN_CHAT_RUNTIME_CAPABILITY,
   SESSION_TAB_CLOSE_MATCHING_TERMINAL_RUNTIME_CAPABILITY
 } from '#shared/remote-runtime/protocol/session-tabs-runtime-capabilities'
-import { SESSION_TAB_CLOSE_PINNED_ERROR } from '../../../../src/shared/workspace-layout/client-views/session-tab-close'
+import {
+  closeFailureMessage,
+  isTabNotFoundCloseError,
+  isUnsavedDraftCloseError,
+  resolveUnsavedDraftClose
+} from './unsaved-draft-close-confirm'
+export { closeFailureMessage } from './unsaved-draft-close-confirm'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { RpcFailure } from '../../transport/rpc/rpc-wire-types'
 import type { MobileSessionCloseActionsScope } from './mobile-session-close-actions-scope'
@@ -39,26 +45,6 @@ import { closeOpenMobileVncUrl } from '../../vnc/mobile-vnc-storage'
 import { AGENT_SESSION_RENAME_EXPECTED_NAME_RUNTIME_CAPABILITY } from '../../../../src/shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
 import { normalizeAgentSessionConversationName } from '../../../../src/shared/agent-session/conversation-naming/agent-session-conversation-name'
 import { failToast } from '../../components/feedback/fail-toast'
-
-function closeFailureMessage(error?: RpcFailure['error']): string {
-  const refusal = error?.code === 'runtime_error' ? error.message : error?.code
-  if (
-    refusal === SESSION_TAB_CLOSE_PINNED_ERROR ||
-    refusal === 'terminal_tab_pinned' ||
-    refusal === 'tab_pinned'
-  ) {
-    return translate(
-      'session.useCloseActions.closeFailedPinned',
-      'Unpin this tab on your computer before closing it here.'
-    )
-  }
-  return error?.code === 'runtime_unavailable'
-    ? translate(
-        'session.useCloseActions.closeFailedDesktopNotReady',
-        "Couldn't close the tab. Orca on your computer is still loading. Try again in a moment."
-      )
-    : translate('session.useCloseActions.closeFailed', "Couldn't close the tab. Try again.")
-}
 
 /** The tab to open when `closing` goes: the first one to its right outside `closingTogether`, else to its left. */
 function mobileSessionCloseLanding(
@@ -102,6 +88,7 @@ type CloseTabOptions = {
   expectedTerminal?: string
   ignoreMissing?: boolean
   noteSettled?: boolean
+  force?: boolean
 }
 type CloseTab = (
   tab: MobileSessionTab,
@@ -206,7 +193,7 @@ export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsSco
     activeSessionTabIdRef,
     selectedSessionTabIdRef
   } = scope.tabState
-  const { setFileDocs, setMarkdownDocs } = scope.documents
+  const { markdownDocsRef, setFileDocs, setMarkdownDocs } = scope.documents
   const { forgetLastSessionTab, fetchSessionTabs } = scope.tabReconciliation
   const { renameTarget, setRenameTarget } = scope.sheets
   const { terminalRefs } = scope.streams
@@ -353,10 +340,11 @@ export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsSco
       if (landing) {
         switchSessionTabRef.current?.(landing)
       } else if (activeSessionTabIdRef.current === tab.id) {
-        activeSessionTabTypeRef.current = null
-        activeSessionTabIdRef.current = null
+        activeSessionTabTypeRef.current =
+          activeSessionTabIdRef.current =
+          activeHandleRef.current =
+            null
         setActiveSessionTabId(null)
-        activeHandleRef.current = null
         setActiveHandle(null)
       }
       return true
@@ -388,13 +376,15 @@ export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsSco
       switchSessionTabRef.current?.(landing, { landing: true })
     }
     // A tab that stays open takes you back to it, unless you've moved on since.
-    const keepTab = (error?: RpcFailure['error']) => {
-      showCloseFailed(error)
-      // The latest switch: the one this close captured still thinks the closed tab is open.
+    const restoreLanding = () => {
       const row = currentRow()
       if (row && landing && activeSessionTabIdRef.current === landing.id) {
         switchSessionTabRef.current?.(row, { landing: true })
       }
+    }
+    const keepTab = (error?: RpcFailure['error']) => {
+      showCloseFailed(error)
+      restoreLanding()
     }
     try {
       const reply = await sessionTabClose.request(
@@ -405,6 +395,7 @@ export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsSco
           // Why: a tapped tab close is explicit user intent; older hosts strip
           // the unknown field and keep their legacy behavior.
           reason: 'user',
+          ...(options.force ? { force: true } : {}),
           ...(terminal ? { terminal } : {})
         },
         { failWhenDisconnected: tab.type === 'terminal' }
@@ -414,13 +405,49 @@ export function useMobileSessionCloseActions(scope: MobileSessionCloseActionsSco
         if (!sameRoute()) {
           return false
         }
-        if (options.ignoreMissing && !reply.ok && reply.error.message === 'tab_not_found') {
+        const closeError = reply.ok ? undefined : reply.error
+        if (!options.force && isUnsavedDraftCloseError(closeError)) {
+          restoreLanding()
+          const doc = markdownDocsRef?.current.get(tab.id)
+          const localDraft =
+            doc?.status === 'ready'
+              ? { content: doc.localContent, baseVersion: doc.baseVersion }
+              : undefined
+          const outcome = await resolveUnsavedDraftClose({
+            client,
+            worktree: `id:${worktreeId}`,
+            tabId: tab.id,
+            tabTitle: tab.title,
+            isMarkdown: tab.type === 'markdown',
+            localDraft
+          })
+          if (!sameRoute() || outcome === 'cancel') {
+            return false
+          }
+          if (outcome === 'save-failed') {
+            failToast(
+              scope.feedback.showToast,
+              translate(
+                'session.useCloseActions.saveBeforeCloseFailed',
+                'Could not save changes before closing. Discard changes or save on desktop.'
+              ),
+              2800
+            )
+            return false
+          }
+          return closeSessionTab(tab, closingTogether, {
+            ...options,
+            force: outcome === 'discard',
+            noteSettled: true
+          })
+        }
+        if (isTabNotFoundCloseError(closeError)) {
           await fetchSessionTabs()
-          if (!sameRoute() || !currentRow()) {
+          if (!sameRoute() || (options.ignoreMissing && !currentRow())) {
             return false
           }
         }
-        keepTab(reply.ok ? undefined : reply.error)
+        keepTab(closeError)
       } else if (!stillTarget(true)) {
         // Continue in Chat needs the host's success, but a replacement owns this row now.
         return true

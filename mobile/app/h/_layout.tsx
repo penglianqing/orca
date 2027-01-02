@@ -13,6 +13,7 @@ import { TransientToast, useTransientToast } from '../../src/components/feedback
 import { useMobileSessionKeyboardLift } from '../../src/terminal/session/input-controls/use-mobile-session-keyboard-lift'
 import { themedStyleSheet, useThemedStyles } from '../../src/theme/themed-styles'
 import { useResponsiveLayout } from '../../src/layout/responsive-layout'
+import { useHardwareKeyboardShortcut } from '../../src/platform/keyboard/hardware-keyboard'
 import { StackSideArea, useStackSideInsets } from '../../src/layout/screen-side-area'
 import { OutsideNavRail } from '../../src/layout/nav-rail-scope'
 import { useFoldSplit } from '../../src/layout/use-fold-split'
@@ -123,6 +124,15 @@ export default function HostGroupLayout() {
   const { hostId, pathname } = useRouteUnderLauncher()
   const overlayRoute = isOverlayPageRoute(pathname)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  useHardwareKeyboardShortcut(
+    'toggleSidebar',
+    () => {
+      if (isWideLayout) {
+        setSidebarOpen((prev) => !prev)
+      }
+    },
+    isWideLayout
+  )
   // Keep the chosen width and clamp it per window, so a narrow pose (fold, rotation) never shrinks it for good.
   const [chosenSidebarWidth, setSidebarWidth] = useState(HOST_SIDEBAR_DEFAULT_WIDTH)
   const sidebarWidth = clampSidebarToWindow(chosenSidebarWidth, windowWidth)

@@ -491,7 +491,11 @@
       "title": "上下文",
       "left": "剩余 {{percent}}% 上下文",
       "used": "已用 {{percent}}%",
-      "compact": "压缩"
+      "compact": "压缩",
+      "compactConfirmTitle": "压缩当前上下文？",
+      "compactConfirmMessage": "将总结较早对话以释放上下文窗口空间，确认执行 /compact？",
+      "compactConfirmAction": "立即压缩",
+      "compacting": "压缩中…"
     },
     "composerAttachments": {
       "attachedImage": "已添加的图片",
@@ -4979,7 +4983,14 @@
       "chatNameEmpty": "聊天名称不能为空",
       "chatRenameChangedElsewhere": "该聊天已在其他位置重命名。",
       "chatRenameNotConfirmed": "请重试。",
-      "terminalRenameNotConfirmed": "请先查看终端当前名称，再重试。"
+      "terminalRenameNotConfirmed": "请先查看终端当前名称，再重试。",
+      "closeFailedUnsavedDraft": "该标签页有未保存的草稿，请先保存或确认放弃后再关闭。",
+      "closeFailedNotFound": "该标签页已关闭或不存在。",
+      "unsavedDraftTitle": "存在未保存的更改",
+      "unsavedDraftMessage": "该标签页存在未保存的草稿，请选择保存或放弃更改后再关闭。",
+      "saveAndClose": "保存并关闭",
+      "discardAndClose": "放弃更改并关闭",
+      "saveBeforeCloseFailed": "保存失败，可在桌面端保存或选择放弃更改并关闭。"
     },
     "useContentCreateActions": {
       "browserCommandFailed": "浏览器命令执行失败",
@@ -11144,5 +11155,12 @@
       "snoozeBody": "它会在你选的时间回来，需要你时会提前回来。",
       "open": "打开对话"
     }
+  },
+  "sidebarQuota": {
+    "title": "配额余量",
+    "empty": "暂无配额数据",
+    "refresh": "刷新配额",
+    "remaining": "余 {{percent}}%",
+    "resetsIn": "{{time}}后重置"
   }
 }

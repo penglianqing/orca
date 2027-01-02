@@ -98,7 +98,8 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     onTerminalBacklog: (report) => {
       options.onDiagnostic?.({ kind: 'terminal-backlog', ...report })
     },
-    terminalTimers: options.terminalTimers
+    terminalTimers: options.terminalTimers,
+    onSubscriptionEvent: options.onSubscriptionEvent
   })
 
   // Use the event’s state; listeners can run before the mirrored getter updates.
@@ -162,6 +163,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     sendError,
     capExceeded: (message) => new BridgeCapExceededError(message),
     readClientIdentity: () => options.readClientIdentity(),
+    onRpcResponse: options.onRpcResponse,
     serveNative: createNativeVerbServer({
       granted,
       serveVerb: (verb, params) => options.serveNativeVerb(verb, params)

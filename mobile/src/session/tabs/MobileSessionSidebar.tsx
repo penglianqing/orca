@@ -19,6 +19,8 @@ import { DIM_FADE } from '../../components/motion/dim-fade'
 import { StatusDot } from '../../components/feedback/StatusDot'
 import { useNow } from '../../hooks/use-now'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
+import { useHostSidebarReveal } from '../../layout/host-sidebar-reveal'
+import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { useReduceMotion } from '../../platform/accessibility/use-reduced-motion'
 import { feedback, radii, spacing, type } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -84,6 +86,9 @@ export function MobileSessionSidebar({
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const insets = useSafeAreaInsets()
+  const { isWideLayout } = useResponsiveLayout()
+  const hostSidebarReveal = useHostSidebarReveal()
+  const showOtherWorkspaces = !(isWideLayout && hostSidebarReveal === null)
   const tabs = useTabSummaries(summaries)
   // The sidebar's one clock: the Older fold and the other workspaces' times read it.
   const now = useNow(60_000)
@@ -243,12 +248,14 @@ export function MobileSessionSidebar({
             holdsUnsent={holdsUnsent}
             onCurrentLayout={revealCurrent}
           />
-          <MobileSessionOtherWorkspaces
-            hostId={hostId}
-            worktreeId={worktreeId}
-            now={now}
-            sidebar={sidebar}
-          />
+          {showOtherWorkspaces ? (
+            <MobileSessionOtherWorkspaces
+              hostId={hostId}
+              worktreeId={worktreeId}
+              now={now}
+              sidebar={sidebar}
+            />
+          ) : null}
         </View>
       </ScrollView>
       <SidebarFade height={pillBottom + PILL_HEIGHT + spacing.xl} />

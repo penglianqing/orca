@@ -7,7 +7,8 @@ public class OrcaIpadUxModule: Module {
     Events(
       "onHardwareKeyboardChange",
       "onHardwareKeyboardModifiersChange",
-      "onHardwareKeyboardCmdEnter"
+      "onHardwareKeyboardCmdEnter",
+      "onHardwareKeyboardShortcut"
     )
 
     OnStartObserving { [weak self] in
@@ -21,6 +22,9 @@ public class OrcaIpadUxModule: Module {
       monitor.onCommandEnter = { [weak self] in
         self?.sendEvent("onHardwareKeyboardCmdEnter", [:])
       }
+      monitor.onShortcut = { [weak self] action in
+        self?.sendEvent("onHardwareKeyboardShortcut", ["action": action])
+      }
       monitor.startObserving()
     }
 
@@ -30,6 +34,7 @@ public class OrcaIpadUxModule: Module {
       monitor.onConnectionChange = nil
       monitor.onModifiersChange = nil
       monitor.onCommandEnter = nil
+      monitor.onShortcut = nil
     }
 
     OnDestroy {
@@ -38,6 +43,7 @@ public class OrcaIpadUxModule: Module {
       monitor.onConnectionChange = nil
       monitor.onModifiersChange = nil
       monitor.onCommandEnter = nil
+      monitor.onShortcut = nil
     }
 
     Function("isHardwareKeyboardConnected") { () -> Bool in

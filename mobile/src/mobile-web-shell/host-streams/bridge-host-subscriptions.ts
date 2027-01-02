@@ -67,6 +67,7 @@ export class BridgeHostSubscriptions {
       terminalTimers?: TerminalBacklogTimers
       // A reconnect re-sends the page's streams only when its verdict lets it.
       holdReplay?: (id: string, resend: () => void) => boolean
+      onSubscriptionEvent?: (method: string, params: unknown, payload: unknown) => void
     }
   ) {}
 
@@ -118,7 +119,10 @@ export class BridgeHostSubscriptions {
         params,
         client: this.options.client,
         isOpen: () => this.open.get(id) === record,
-        deliver: (payload) => this.deliver(id, payload),
+        deliver: (payload) => {
+          this.options.onSubscriptionEvent?.(method, params, payload)
+          this.deliver(id, payload)
+        },
         onBinaryFrame,
         envelope,
         holdReplay: this.options.holdReplay

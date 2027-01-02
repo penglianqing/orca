@@ -249,6 +249,17 @@ private final class MobileWebShellIpadUxCompatReceiver: NSObject, WKScriptMessag
   }
 }
 
+private final class MobileWebShellBuild8CompatReceiver: NSObject, WKScriptMessageHandler {
+  weak var document: MobileWebShellDocument?
+
+  func userContentController(
+    _ controller: WKUserContentController,
+    didReceive message: WKScriptMessage
+  ) {
+    document?.receiveCompatBuild8Message(message)
+  }
+}
+
 /// The RN host sees this, never the page: it is the difference between a request that failed and
 /// one that never settles.
 internal final class MobileWebShellBridgeDeliveryFailedException: GenericException<String>,
@@ -281,6 +292,7 @@ protocol MobileWebShellDocumentSink: AnyObject {
   func documentCompatAnnotateRequest(_ payload: [String: Any])
   func documentCompatVncEvent(_ payload: [String: Any])
   func documentCompatIpadUxEvent(_ payload: [String: Any])
+  func documentCompatBuild8Event(_ payload: [String: Any])
 }
 
 /// One WKWebView and every fence on it, apart from React. The view hosts it and lays it out.
@@ -295,11 +307,13 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
   private let drawingCompatReceiver = MobileWebShellDrawingCompatReceiver()
   private let vncCompatReceiver = MobileWebShellVncCompatReceiver()
   private let ipadUxCompatReceiver = MobileWebShellIpadUxCompatReceiver()
+  private let build8CompatReceiver = MobileWebShellBuild8CompatReceiver()
   private let bridgeGate = MobileWebShellBridgeGate()
   private var bridgeInstalled = false
   private var compatDrawingConfig: [String: String]?
   private var compatVncConfig: [String: String]?
   private var compatIpadUxConfig: [String: String]?
+  private var compatBuild8Config: [String: String]?
   private var bridgeTarget = MobileWebShellBridgeTarget<WKFrameInfo>()
   private var applied: MobileWebShellAppliedProps?
   private var appliedSessionId: String? { applied?.sessionId }
@@ -326,12 +340,14 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     configuration.userContentController.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
     configuration.userContentController.addUserScript(MobileWebShellVncCompat.makeUserScript())
     configuration.userContentController.addUserScript(MobileWebShellIpadUxCompat.makeUserScript())
+    configuration.userContentController.addUserScript(MobileWebShellBuild8Compat.makeUserScript())
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     bridgeReceiver.document = self
     drawingCompatReceiver.document = self
     vncCompatReceiver.document = self
     ipadUxCompatReceiver.document = self
+    build8CompatReceiver.document = self
     configuration.userContentController.add(
       drawingCompatReceiver,
       name: MobileWebShellDrawingCompat.handlerName
@@ -343,6 +359,10 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     configuration.userContentController.add(
       ipadUxCompatReceiver,
       name: MobileWebShellIpadUxCompat.handlerName
+    )
+    configuration.userContentController.add(
+      build8CompatReceiver,
+      name: MobileWebShellBuild8Compat.handlerName
     )
     webView.navigationDelegate = self
     webView.uiDelegate = self
@@ -493,6 +513,7 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
       controller.addUserScript(MobileWebShellDrawingCompat.makeUserScript())
       controller.addUserScript(MobileWebShellVncCompat.makeUserScript())
       controller.addUserScript(MobileWebShellIpadUxCompat.makeUserScript())
+      controller.addUserScript(MobileWebShellBuild8Compat.makeUserScript())
     }
     bridgeInstalled = bridgeEnabled
   }
@@ -511,6 +532,89 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     compatIpadUxConfig = config
     applyCompatIpadUxConfig()
     syncHardwareKeyboardState()
+  }
+
+  func setCompatBuild8Config(_ config: [String: String]?) {
+    compatBuild8Config = config
+    applyCompatBuild8Config()
+  }
+
+  private func applyCompatBuild8Config() {
+    guard !destroyed else { return }
+    let argument: Any = compatBuild8Config ?? NSNull()
+    webView.callAsyncJavaScript(
+      MobileWebShellBuild8Compat.configureCallScript(),
+      arguments: ["cfg": argument],
+      in: nil,
+      in: .page
+    ) { _ in }
+  }
+
+  func dispatchCompatShortcut(_ action: String) {
+    guard !destroyed else { return }
+    webView.callAsyncJavaScript(
+      MobileWebShellBuild8Compat.dispatchShortcutScript(),
+      arguments: ["action": action],
+      in: nil,
+      in: .page
+    ) { _ in }
+  }
+
+  func focusCompatComposer(promise: Promise? = nil) {
+    guard !destroyed else {
+      promise?.resolve(false)
+      return
+    }
+    webView.callAsyncJavaScript(
+      MobileWebShellBuild8Compat.focusComposerScript(),
+      arguments: [:],
+      in: nil,
+      in: .page
+    ) { result in
+      if case .success(let value) = result {
+        promise?.resolve((value as? Bool) == true)
+      } else {
+        promise?.resolve(false)
+      }
+    }
+  }
+
+  fileprivate func receiveCompatBuild8Message(_ message: WKScriptMessage) {
+    guard
+      compatBuild8Config != nil,
+      message.webView === webView,
+      message.frameInfo.isMainFrame,
+      let dict = message.body as? [String: Any],
+      let action = dict["action"] as? String
+    else { return }
+    switch action {
+    case "sidebarRowClick":
+      let kind = (dict["kind"] as? String) == "child" ? "child" : "main"
+      let label = (dict["label"] as? String) ?? ""
+      sink?.documentCompatBuild8Event([
+        "action": "sidebarRowClick",
+        "kind": kind,
+        "label": label,
+      ])
+    case "refreshQuota":
+      sink?.documentCompatBuild8Event(["action": "refreshQuota"])
+    case "requestCompact":
+      let sessionId = (dict["sessionId"] as? String) ?? ""
+      sink?.documentCompatBuild8Event([
+        "action": "requestCompact",
+        "sessionId": sessionId,
+      ])
+    case "shortcut":
+      if let shortcut = dict["shortcut"] as? String, !shortcut.isEmpty {
+        sink?.documentCompatBuild8Event([
+          "action": "shortcut",
+          "shortcut": shortcut,
+          "handledInDom": (dict["handledInDom"] as? Bool) ?? false,
+        ])
+      }
+    default:
+      break
+    }
   }
 
   private func applyCompatIpadUxConfig() {
@@ -924,6 +1028,7 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
     applyCompatDrawingConfig()
     applyCompatVncConfig()
     applyCompatIpadUxConfig()
+    applyCompatBuild8Config()
     syncHardwareKeyboardState()
     emit(loadState.finished())
   }

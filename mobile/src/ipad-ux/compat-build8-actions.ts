@@ -1,0 +1,191 @@
+import { Alert } from 'react-native'
+import type { Translate } from '../i18n/mobile-i18n'
+import {
+  isTabNotFoundCloseError,
+  isUnsavedDraftCloseError,
+  promptUnsavedDraftCloseConfirm,
+  saveMarkdownTabBeforeClose
+} from '../session/tabs/unsaved-draft-close-confirm'
+import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import type { RpcResponse } from '../transport/rpc/rpc-wire-types'
+import type { TappedSessionTab } from './build8-context-tap'
+
+/** Activate a session tab on the host with caller/user intent so WebShell updates immediately. */
+export function activateCompatSessionTab(
+  client: RpcClient,
+  worktreeId: string,
+  tabId: string
+): Promise<unknown> {
+  return client
+    .sendRequest('session.tabs.activate', {
+      worktree: `id:${worktreeId}`,
+      tabId,
+      notifyClients: true,
+      navigation: 'caller',
+      intent: 'user'
+    })
+    .catch(() => undefined)
+}
+
+/** Cycle to the previous or next open tab in a worktree, fetching `session.tabs.list` if uncached. */
+export async function cycleCompatSessionTab(args: {
+  readonly client: RpcClient
+  readonly worktreeId: string
+  readonly delta: 1 | -1
+  readonly cachedTabs: readonly TappedSessionTab[] | undefined
+  readonly activeTabId: string | undefined
+  readonly onSyncTabs: (worktreeId: string, result: unknown) => readonly TappedSessionTab[]
+  readonly onActivated: (worktreeId: string, tab: TappedSessionTab) => void
+}): Promise<void> {
+  const { client, worktreeId, delta, activeTabId, onSyncTabs, onActivated } = args
+  let tabs = args.cachedTabs
+  if (!tabs || tabs.length < 2) {
+    const reply = await client
+      .sendRequest('session.tabs.list', { worktree: `id:${worktreeId}` })
+      .catch(() => null)
+    if (reply?.ok) {
+      tabs = onSyncTabs(worktreeId, reply.result)
+    }
+  }
+  if (!tabs || tabs.length < 2) {
+    return
+  }
+  const currentIndex = tabs.findIndex((tab) => tab.id === activeTabId)
+  const base = Math.max(currentIndex, 0)
+  const target = tabs[(base + delta + tabs.length) % tabs.length]
+  if (!target) {
+    return
+  }
+  onActivated(worktreeId, target)
+  await activateCompatSessionTab(client, worktreeId, target.id)
+}
+
+/**
+ * Intercept `session.tabs.close` failures from stock WebShell bundles (`1.4.330`) and run the
+ * 3-option unsaved-draft confirmation loop (Save & Close / Discard & Close / Cancel) or exact
+ * tab-not-found alert. Never silently forces close without explicit user confirmation.
+ */
+export async function interceptCompatTabCloseError(args: {
+  readonly client: RpcClient
+  readonly paramRec: Record<string, unknown> | null
+  readonly response: RpcResponse
+  readonly t: Translate
+  readonly onSuppressGenericToast: () => void
+}): Promise<RpcResponse | void> {
+  const { client, paramRec, response, t, onSuppressGenericToast } = args
+  if (response.ok) {
+    return
+  }
+  const forceAlreadySet = paramRec?.force === true
+  if (!forceAlreadySet && isUnsavedDraftCloseError(response.error)) {
+    const worktree = typeof paramRec?.worktree === 'string' ? paramRec.worktree : ''
+    const tabId = typeof paramRec?.tabId === 'string' ? paramRec.tabId : ''
+    const choice = await promptUnsavedDraftCloseConfirm()
+    if (choice === 'cancel') {
+      onSuppressGenericToast()
+      return
+    }
+    if (choice === 'save') {
+      const saved =
+        worktree && tabId ? await saveMarkdownTabBeforeClose(client, worktree, tabId) : false
+      if (saved) {
+        return client.sendRequest('session.tabs.close', {
+          ...paramRec,
+          reason: 'user'
+        })
+      }
+      Alert.alert(
+        t('session.useCloseActions.unsavedDraftTitle', 'Unsaved changes'),
+        t(
+          'session.useCloseActions.saveBeforeCloseFailed',
+          'Could not save changes before closing. Discard changes or save on desktop.'
+        )
+      )
+      onSuppressGenericToast()
+      return
+    }
+    return client.sendRequest('session.tabs.close', {
+      ...paramRec,
+      force: true,
+      reason: 'user'
+    })
+  }
+  if (isTabNotFoundCloseError(response.error)) {
+    Alert.alert(
+      t(
+        'session.useCloseActions.closeFailedNotFound',
+        'This tab is already closed or no longer exists.'
+      )
+    )
+    onSuppressGenericToast()
+  }
+}
+
+/**
+ * Confirm with the user and execute `/compact` on a live host session via native
+ * `agentSession.conversationCommand` (falling back to `agentSession.send`), then refresh context.
+ */
+export function promptAndRunCompatCompact(args: {
+  readonly client: RpcClient
+  readonly sessionId: string
+  readonly t: Translate
+  readonly onCompactingChange: (compacting: boolean) => void
+  readonly onRefreshPayload: (payload: unknown) => void
+}): void {
+  const { client, sessionId, t, onCompactingChange, onRefreshPayload } = args
+  Alert.alert(
+    t('chat.contextUsage.compactConfirmTitle', 'Compact context?'),
+    t(
+      'chat.contextUsage.compactConfirmMessage',
+      'Summarize earlier messages to free context window space.'
+    ),
+    [
+      {
+        text: t('common.cancel', 'Cancel'),
+        style: 'cancel'
+      },
+      {
+        text: t('chat.contextUsage.compactConfirmAction', 'Compact now'),
+        onPress: () => {
+          onCompactingChange(true)
+          void (async () => {
+            try {
+              const reply = await client.sendRequest(
+                'agentSession.conversationCommand',
+                {
+                  sessionId,
+                  command: 'compact',
+                  delivery: 'queue-if-active'
+                },
+                { timeoutMs: 195_000 }
+              )
+              if (!reply.ok) {
+                await client.sendRequest('agentSession.send', {
+                  sessionId,
+                  text: '/compact'
+                })
+              }
+            } catch {
+              onCompactingChange(false)
+            } finally {
+              const fresh = await client
+                .sendRequest('agentSession.options', { sessionId })
+                .catch(() => null)
+              if (fresh?.ok) {
+                onRefreshPayload(fresh.result)
+              }
+              const legacy = await client
+                .sendRequest('nativeChat.readSession', { sessionId })
+                .catch(() => null)
+              if (legacy?.ok) {
+                onRefreshPayload(legacy.result)
+              }
+              onCompactingChange(false)
+            }
+          })()
+        }
+      }
+    ],
+    { cancelable: true }
+  )
+}

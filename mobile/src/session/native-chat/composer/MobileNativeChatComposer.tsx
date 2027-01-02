@@ -288,13 +288,15 @@ export function MobileNativeChatComposer({
     !isAttaching &&
     !micLive &&
     suggestions.length === 0
-  // Idle and empty, the composer is one pill; focus, a draft, an attachment, an open picker or a context warning keeps it whole.
+  // Idle and empty, the composer is one pill; keep it whole when context usage or /compact is available.
   const collapsed =
     composerIdle &&
     !focused &&
     !dictationFailed &&
     !draftUnsaved &&
     pickerState[0] == null &&
+    modes.context.usage === null &&
+    modes.context.onCompact === undefined &&
     !mobileNativeChatContextNearLimit(modes.context.usage)
   const collapse = useMobileNativeChatComposerCollapse(collapsed)
   const rail = useMobileNativeChatComposerRail(focused && !editSession)
@@ -345,7 +347,7 @@ export function MobileNativeChatComposer({
             style={[styles.barContent, collapsed && styles.barContentPill]}
             onLayout={collapse.onContentLayout}
           >
-            {collapsed ? null : <MobileNativeChatContextLimitLine {...modes.context} />}
+            <MobileNativeChatContextLimitLine {...modes.context} />
             {collapsed || !draftUnsaved ? null : <MobileNativeChatDraftUnsavedLine />}
             <MobileNativeChatComposerAttachments
               {...{ images: attachments, files, imageSource }}

@@ -23,6 +23,10 @@ export function latestBridgeCallbacks(args: { readonly current: MobileWebShellBr
     onTerminalKeyRailClaim: (claimed, inputOwner, toolbar) =>
       args.current.onTerminalKeyRailClaim(claimed, inputOwner, toolbar),
     onConnectorReturnClaim: (sources, reassert) =>
-      args.current.onConnectorReturnClaim?.(sources, reassert)
+      args.current.onConnectorReturnClaim?.(sources, reassert),
+    onRpcResponse: (method, params, response) =>
+      args.current.onRpcResponse?.(method, params, response),
+    onSubscriptionEvent: (method, params, payload) =>
+      args.current.onSubscriptionEvent?.(method, params, payload)
   } satisfies Partial<BridgeHostOptions>
 }

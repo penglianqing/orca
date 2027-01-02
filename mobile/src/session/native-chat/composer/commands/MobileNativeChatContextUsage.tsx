@@ -1,11 +1,12 @@
-import { memo } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { memo, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import {
   contextUsageRingReadout,
   type NativeChatContextUsageSummary
 } from '#shared/native-chat/native-chat-context-usage-summary'
 import { ListGroup, ListRow } from '../../../../components/list/ListGroup'
+import type { Translate } from '../../../../i18n/mobile-i18n'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import {
   pressedStyle,
@@ -17,20 +18,36 @@ import {
 import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styles'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 
-/** Below this share used, context is not worth a line in the composer. */
+/** Threshold where the ring and readout shift into warning amber/red tones. */
 const NEAR_LIMIT_PERCENTAGE = 80
 const RING_SIZE = 16
 const RING_STROKE = 2
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+const COMPACT_PENDING_TIMEOUT_MS = 90_000
 
 export type MobileNativeChatContext = {
   usage: NativeChatContextUsageSummary | null
   /** Sends the agent's /compact; absent where the agent has none. */
   onCompact?: () => void
+  /** True while the session is actively compacting context. */
+  compacting?: boolean
 }
 
-/** The context line is showing, which keeps the composer whole so its warning and Compact stay in view. */
+/** Format context usage compactly as "183k / 1M · 18%" when token counts exist, else "18% used". */
+export function formatCompactContextReadout(
+  usage: NativeChatContextUsageSummary,
+  t: Translate
+): string {
+  const { filled, tokens } = contextUsageRingReadout(usage)
+  const percent = String(Math.round(filled))
+  if (tokens) {
+    return `${tokens.used} / ${tokens.window} · ${percent}%`
+  }
+  return t('chat.contextUsage.used', '{{percent}}% used', { percent })
+}
+
+/** True when context usage is near the window limit (used for amber/red styling). */
 export function mobileNativeChatContextNearLimit(
   usage: NativeChatContextUsageSummary | null
 ): boolean {
@@ -43,6 +60,27 @@ function contextTint(percentage: number, colors: MobilePalette): string {
     : percentage >= NEAR_LIMIT_PERCENTAGE
       ? colors.statusAmber
       : colors.textSecondary
+}
+
+function confirmCompactContext(t: Translate, onConfirmed: () => void): void {
+  Alert.alert(
+    t('chat.contextUsage.compactConfirmTitle', 'Compact context?'),
+    t(
+      'chat.contextUsage.compactConfirmMessage',
+      'Summarize earlier messages to free context window space.'
+    ),
+    [
+      {
+        text: t('common.cancel', 'Cancel'),
+        style: 'cancel'
+      },
+      {
+        text: t('chat.contextUsage.compactConfirmAction', 'Compact now'),
+        onPress: onConfirmed
+      }
+    ],
+    { cancelable: true }
+  )
 }
 
 /** A ring that fills with the share of the window used. */
@@ -91,9 +129,7 @@ export function MobileNativeChatContextRingButton({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const { filled } = contextUsageRingReadout(usage)
-  const used = t('chat.contextUsage.used', '{{percent}}% used', {
-    percent: String(Math.round(filled))
-  })
+  const used = formatCompactContextReadout(usage, t)
   return (
     <Pressable
       accessibilityRole="button"
@@ -106,34 +142,106 @@ export function MobileNativeChatContextRingButton({
   )
 }
 
-/** The composer's one context line, shown only near the window's end; the options sheet has the rest. */
+/** Always-visible compact context usage line with one-tap /compact (with confirmation and in-flight state). */
 export const MobileNativeChatContextLimitLine = memo(function MobileNativeChatContextLimitLine({
   usage,
-  onCompact
+  onCompact,
+  compacting = false
 }: MobileNativeChatContext): React.JSX.Element | null {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
   const t = useMobileTranslation()
-  if (!usage || !mobileNativeChatContextNearLimit(usage)) {
+  const [localCompacting, setLocalCompacting] = useState(false)
+  const snapshotBeforeCompactRef = useRef<string | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const usageSignature = usage
+    ? `${usage.usedTokens ?? 'n'}:${usage.windowTokens ?? 'n'}:${Math.round(usage.percentage)}`
+    : null
+
+  useEffect(() => {
+    if (!localCompacting) {
+      return
+    }
+    if (
+      usageSignature !== null &&
+      snapshotBeforeCompactRef.current !== null &&
+      usageSignature !== snapshotBeforeCompactRef.current
+    ) {
+      setLocalCompacting(false)
+      snapshotBeforeCompactRef.current = null
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    }
+  }, [localCompacting, usageSignature])
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    },
+    []
+  )
+
+  if (!usage && !onCompact) {
     return null
   }
-  const { filled } = contextUsageRingReadout(usage)
-  const tint = contextTint(usage.percentage, colors)
-  const left = String(Math.max(0, 100 - Math.round(filled)))
+  const filled = usage ? contextUsageRingReadout(usage).filled : 0
+  const tint = usage ? contextTint(usage.percentage, colors) : colors.textSecondary
+  const readout = usage
+    ? formatCompactContextReadout(usage, t)
+    : t('chat.contextUsage.title', 'Context')
+  const busy = compacting || localCompacting
+
+  const handlePressCompact = () => {
+    if (!onCompact || busy) {
+      return
+    }
+    confirmCompactContext(t, () => {
+      snapshotBeforeCompactRef.current = usageSignature
+      setLocalCompacting(true)
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+      }
+      timerRef.current = setTimeout(() => {
+        setLocalCompacting(false)
+        snapshotBeforeCompactRef.current = null
+        timerRef.current = null
+      }, COMPACT_PENDING_TIMEOUT_MS)
+      onCompact()
+    })
+  }
+
   return (
     <View style={styles.line} testID="native-chat-context-usage">
       <ContextRing filled={filled} tint={tint} />
       <Text style={[styles.lineText, { color: tint }]} numberOfLines={1}>
-        {t('chat.contextUsage.left', '{{percent}}% context left', { percent: left })}
+        {readout}
       </Text>
       {onCompact ? (
         <Pressable
+          testID="native-chat-compact-button"
           accessibilityRole="button"
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
           hitSlop={HIT_SLOP}
-          onPress={onCompact}
-          style={({ pressed }) => pressed && pressedStyle}
+          onPress={handlePressCompact}
+          style={({ pressed }) => [
+            styles.compactPill,
+            busy && styles.compactPillDisabled,
+            pressed && !busy && pressedStyle
+          ]}
         >
-          <Text style={styles.compact}>{t('chat.contextUsage.compact', 'Compact')}</Text>
+          {busy ? <ActivityIndicator size="small" color={colors.accentBlue} /> : null}
+          <Text style={styles.compact} numberOfLines={1}>
+            {busy
+              ? t('chat.contextUsage.compacting', 'Compacting…')
+              : `/compact · ${t('chat.contextUsage.compact', 'Compact')}`}
+          </Text>
         </Pressable>
       ) : null}
     </View>
@@ -147,6 +255,7 @@ const HIT_SLOP = { top: 11, bottom: 11, left: spacing.sm, right: spacing.sm }
 export function MobileNativeChatContextSection({
   usage,
   onCompact,
+  compacting = false,
   onClose
 }: MobileNativeChatContext & { onClose: () => void }): React.JSX.Element | null {
   const styles = useThemedStyles(stylesSheet)
@@ -159,9 +268,7 @@ export function MobileNativeChatContextSection({
   return (
     <ListGroup>
       <ListRow
-        title={t('chat.contextUsage.used', '{{percent}}% used', {
-          percent: String(Math.round(filled))
-        })}
+        title={formatCompactContextReadout(usage, t)}
         detail={
           <View style={styles.track}>
             <View
@@ -176,14 +283,21 @@ export function MobileNativeChatContextSection({
           onCompact ? (
             <Pressable
               accessibilityRole="button"
+              disabled={compacting}
               hitSlop={HIT_SLOP}
               onPress={() => {
-                onClose()
-                onCompact()
+                confirmCompactContext(t, () => {
+                  onClose()
+                  onCompact()
+                })
               }}
               style={({ pressed }) => pressed && pressedStyle}
             >
-              <Text style={styles.compact}>{t('chat.contextUsage.compact', 'Compact')}</Text>
+              <Text style={styles.compact}>
+                {compacting
+                  ? t('chat.contextUsage.compacting', 'Compacting…')
+                  : t('chat.contextUsage.compact', 'Compact')}
+              </Text>
             </Pressable>
           ) : undefined
         }
@@ -201,20 +315,33 @@ const stylesSheet = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 22,
+    minHeight: 24,
     paddingHorizontal: 6,
-    marginBottom: spacing.sm
+    marginBottom: spacing.xs
   },
   lineText: {
     flex: 1,
     minWidth: 0,
-    fontSize: typography.bodySize,
-    fontWeight: '500'
+    fontSize: typography.metaSize,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums']
+  },
+  compactPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    backgroundColor: colors.translucentFill
+  },
+  compactPillDisabled: {
+    opacity: 0.65
   },
   compact: {
     color: colors.accentBlue,
-    fontSize: typography.bodySize,
-    fontWeight: '500'
+    fontSize: typography.metaSize,
+    fontWeight: '600'
   },
   // A 44 pt target around the 16 pt ring.
   ringButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

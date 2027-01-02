@@ -6,7 +6,9 @@ import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
 import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
 import { openListedBotGroup } from '../../bots/listed-bot-group'
 import { MobileStateView } from '../../components/feedback/MobileStateView'
-import { BottomSearchBar } from '../../components/nav-bar/BottomSearchBar'
+import { useNow } from '../../hooks/use-now'
+import { selectCompactHostQuota } from '../../quota/compact-host-quota'
+import { SidebarQuotaBar } from '../../quota/SidebarQuotaBar'
 import { groupByChoices } from '../../host-screen/workspace-options/workspace-option-controls-copy'
 import { WorkspaceOptionsDrawer } from '../../host-screen/workspace-options/workspace-options-sheet'
 import type { WorkspaceOptionsModel } from '../../host-screen/workspace-options/workspace-options-model'
@@ -257,6 +259,28 @@ export function MobileHomeWorkspaces(props: {
   }
 
   const filterCount = listed.activeFilterCount
+  const quotaNow = useNow(60_000)
+  const [quotaRefreshing, setQuotaRefreshing] = useState(false)
+  const quotaHost = data.connectedHosts[0] ?? hosts[0] ?? null
+  const quotaClient = quotaHost
+    ? (data.allClients.find((entry) => entry.hostId === quotaHost.id)?.client ?? null)
+    : null
+  const quotaSnapshot = quotaHost ? (data.accountsByHost[quotaHost.id] ?? null) : null
+  const quotaSummary = useMemo(
+    () => selectCompactHostQuota(quotaSnapshot, quotaNow, t),
+    [quotaSnapshot, quotaNow, t]
+  )
+  const refreshQuota = useCallback(() => {
+    if (!quotaClient || quotaRefreshing) {
+      return
+    }
+    setQuotaRefreshing(true)
+    void quotaClient
+      .sendRequest('accounts.list', { refreshUsage: true })
+      .catch(() => undefined)
+      .finally(() => setQuotaRefreshing(false))
+  }, [quotaClient, quotaRefreshing])
+
   return (
     <>
       <MobileHomeWorkspaceList
@@ -284,14 +308,13 @@ export function MobileHomeWorkspaces(props: {
       />
       <SearchScroll query={search} list={props.tabTitle.list} />
       {props.active ? (
-        <BottomSearchBar
-          value={props.query}
-          onChangeText={props.onQueryChange}
-          placeholder={t('homeWorkspaces.search', 'Search workspaces')}
+        <SidebarQuotaBar
+          summary={quotaSummary}
+          refreshing={quotaRefreshing}
+          connected={quotaClient !== null}
+          onRefresh={refreshQuota}
           // The tab bar under it already keeps clear of the home indicator.
           bottomInset={0}
-          grouped
-          inColumn
           leading={{
             icon: ListFilter,
             accessibilityLabel:

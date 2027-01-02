@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useRef, useState } from 'react'
+import { Platform, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
 import {
   mobileNativeChatComposerSkillStylesSheet,
   type MobileNativeChatComposerFieldProps
@@ -13,7 +13,8 @@ import {
 } from '../../../../components/composer-input/composer-input-styles'
 import {
   getHardwareKeyboardState,
-  useHardwareKeyboardComposerState
+  useHardwareKeyboardComposerState,
+  useHardwareKeyboardShortcut
 } from '../../../../platform/keyboard/hardware-keyboard'
 import { useThemedStyles } from '../../../../theme/themed-styles'
 
@@ -49,6 +50,17 @@ export function MobileNativeChatComposerField({
       : { minHeight: Math.min(Math.max(minHeight, MESSAGE_MIN_HEIGHT), heightCap) }
   const [fieldHeight, setFieldHeight] = useState(0)
   const [focused, setFocused] = useState(false)
+  const internalRef = useRef<TextInputInstance | null>(null)
+  const setMergedRef = useCallback(
+    (node: TextInputInstance | null) => {
+      internalRef.current = node
+      if (ref) {
+        ref.current = node
+      }
+    },
+    [ref]
+  )
+  const isEditable = props.editable !== false
 
   const handleCmdEnter = useCallback(() => {
     if (!onKeyboardSubmit) {
@@ -85,6 +97,16 @@ export function MobileNativeChatComposerField({
     focused,
     onCmdEnter: handleCmdEnter
   })
+
+  useHardwareKeyboardShortcut(
+    'focusComposer',
+    () => {
+      if (isEditable) {
+        internalRef.current?.focus()
+      }
+    },
+    Platform.OS === 'ios' && isEditable
+  )
 
   // Plain Enter submits ONLY when an iOS hardware keyboard is attached, no modifier key
   // (Shift/Alt/Ctrl/Cmd) is held, and no suggestion picker owns Enter. Pure touch software
@@ -157,7 +179,7 @@ export function MobileNativeChatComposerField({
     >
       {skillToken && !dictationPreview ? (
         <TextInput
-          ref={ref}
+          ref={setMergedRef}
           style={[composerInputStyles.messageText, floor, cap]}
           placeholder={placeholder}
           onFocus={handleFocus}
@@ -171,7 +193,7 @@ export function MobileNativeChatComposerField({
       ) : (
         // Stays controlled by the draft while previewing, so typing and selection track it; only its text is hidden.
         <TextInput
-          ref={ref}
+          ref={setMergedRef}
           value={value}
           style={[
             composerInputStyles.messageText,

@@ -16,6 +16,7 @@ import type {
   TerminalBacklogTimers
 } from '../host-streams/bridge-terminal-output-backlog'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import type { RpcResponse } from '../../transport/rpc/rpc-wire-types'
 import type { BridgeSessionBack } from './bridge-host-back'
 import type { BridgeRefusal } from '../bridge/protocol/bridge-caps'
 import type {
@@ -172,6 +173,14 @@ export type BridgeHostOptions = {
   onDiagnostic?: (diagnostic: BridgeHostDiagnostic) => void
   // Publish cumulative frame loss; once-per-host diagnostics cannot distinguish one dropped frame from ongoing loss.
   onBinaryFramesDropped?: (total: number) => void
+  /** Optional read-only / compat hook observing or transforming host RPC replies before page delivery. */
+  onRpcResponse?: (
+    method: string,
+    params: unknown,
+    response: RpcResponse
+  ) => Promise<RpcResponse | void> | RpcResponse | void
+  /** Optional read-only hook observing host subscription frames delivered to the page. */
+  onSubscriptionEvent?: (method: string, params: unknown, payload: unknown) => void
   // Inject timers for tests so they exercise the shipped silence bound without waiting twenty seconds per case.
   terminalTimers?: TerminalBacklogTimers
 }

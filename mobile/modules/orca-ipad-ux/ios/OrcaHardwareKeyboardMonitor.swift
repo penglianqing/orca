@@ -39,6 +39,7 @@ final class OrcaHardwareKeyboardMonitor {
   var onConnectionChange: ((Bool) -> Void)?
   var onModifiersChange: ((OrcaHardwareKeyboardModifiers) -> Void)?
   var onCommandEnter: (() -> Void)?
+  var onShortcut: ((String) -> Void)?
 
   private var connectObserver: NSObjectProtocol?
   private var disconnectObserver: NSObjectProtocol?
@@ -167,8 +168,51 @@ final class OrcaHardwareKeyboardMonitor {
           !self.isActiveTextInputComposing()
         {
           self.onCommandEnter?()
+          return
+        }
+        if pressed, let shortcut = self.resolveShortcut(keyCode: keyCode, mods: mods) {
+          self.onShortcut?(shortcut)
         }
       }
     }
+  }
+
+  private func resolveShortcut(
+    keyCode: GCKeyCode,
+    mods: OrcaHardwareKeyboardModifiers
+  ) -> String? {
+    // Esc (no modifiers, never during active CJK IME composition) -> close modal/sheet & refocus composer
+    if keyCode == .escape, !mods.meta, !mods.shift, !mods.alt, !mods.ctrl {
+      return isActiveTextInputComposing() ? nil : "escape"
+    }
+    // Cmd+B or Cmd+\ -> toggle left sidebar
+    if mods.meta, !mods.shift, !mods.alt, !mods.ctrl,
+      keyCode == .keyB || keyCode == .backslash
+    {
+      return "toggleSidebar"
+    }
+    // Cmd+L -> focus chat composer input
+    if mods.meta, !mods.shift, !mods.alt, !mods.ctrl, keyCode == .keyL {
+      return "focusComposer"
+    }
+    // Cmd+Shift+[ / Cmd+Shift+] -> previous / next session tab
+    if mods.meta, mods.shift, !mods.alt, !mods.ctrl {
+      if keyCode == .openBracket {
+        return "prevTab"
+      }
+      if keyCode == .closeBracket {
+        return "nextTab"
+      }
+    }
+    // Cmd+Option+Up / Cmd+Option+Down -> previous / next workspace
+    if mods.meta, mods.alt, !mods.shift, !mods.ctrl {
+      if keyCode == .upArrow {
+        return "prevWorkspace"
+      }
+      if keyCode == .downArrow {
+        return "nextWorkspace"
+      }
+    }
+    return nil
   }
 }
