@@ -179,8 +179,15 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
       | { action: 'sidebarRowClick'; kind: 'main' | 'child'; label?: string }
       | { action: 'refreshQuota' }
       | { action: 'refreshDashboard' }
-      | { action: 'openDashboardCard'; worktreeId: string; paneKey?: string; sessionId?: string }
-      | { action: 'openWorkspaceCard'; worktreeId: string }
+      | {
+          action: 'openDashboardCard'
+          worktreeId: string
+          paneKey?: string
+          sessionId?: string
+          botItem?: string
+          executionHost?: string
+        }
+      | { action: 'openWorkspaceCard'; worktreeId: string; executionHost?: string }
       | { action: 'setWorkspaceStatus'; worktreeId: string; workspaceStatus: string }
       | { action: 'requestCompact'; sessionId?: string }
       | { action: 'refreshModelOptions'; sessionId?: string }

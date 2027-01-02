@@ -67,6 +67,9 @@ export function extractBotHomeChatMap(result: unknown): Record<string, string> {
     for (const worktreeId of candidates) {
       if (worktreeId) {
         map[worktreeId] = chatSessionId
+        if (!worktreeId.startsWith('folder:')) {
+          map[`folder:${worktreeId}`] = chatSessionId
+        }
       }
     }
   }

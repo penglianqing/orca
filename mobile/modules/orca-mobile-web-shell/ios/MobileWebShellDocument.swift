@@ -604,20 +604,26 @@ final class MobileWebShellDocument: NSObject, WKNavigationDelegate, WKUIDelegate
       let worktreeId = (dict["worktreeId"] as? String) ?? ""
       let paneKey = (dict["paneKey"] as? String) ?? ""
       let sessionId = (dict["sessionId"] as? String) ?? ""
+      let botItem = (dict["botItem"] as? String) ?? ""
+      let executionHost = (dict["executionHost"] as? String) ?? ""
       if !worktreeId.isEmpty {
         sink?.documentCompatBuild8Event([
           "action": "openDashboardCard",
           "worktreeId": worktreeId,
           "paneKey": paneKey,
           "sessionId": sessionId,
+          "botItem": botItem,
+          "executionHost": executionHost,
         ])
       }
     case "openWorkspaceCard":
       let worktreeId = (dict["worktreeId"] as? String) ?? ""
+      let executionHost = (dict["executionHost"] as? String) ?? ""
       if !worktreeId.isEmpty {
         sink?.documentCompatBuild8Event([
           "action": "openWorkspaceCard",
           "worktreeId": worktreeId,
+          "executionHost": executionHost,
         ])
       }
     case "setWorkspaceStatus":

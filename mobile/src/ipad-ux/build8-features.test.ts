@@ -56,7 +56,9 @@ describe('Build 8 P0-1: Bot main row -> Home Chat mapping & route rewrite', () =
     })
     expect(map).toEqual({
       'wt-bot-a': 'sess-home-a',
-      'wt-bot-c': 'sess-home-c'
+      'folder:wt-bot-a': 'sess-home-a',
+      'wt-bot-c': 'sess-home-c',
+      'folder:wt-bot-c': 'sess-home-c'
     })
   })
 

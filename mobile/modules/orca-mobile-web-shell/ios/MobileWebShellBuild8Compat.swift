@@ -753,6 +753,8 @@ enum MobileWebShellBuild8Compat {
     var boardNarrowAgentBucket = 'needs-you';
     var boardNarrowWorkspaceStatusId = 'todo';
     var boardEditingWorkspaceId = null;
+    var boardPointerDown = false;
+    var boardPointerClearTimer = 0;
     var lastDashboardSummary = { totalCount: 0, counts: { 'needs-you': 0, working: 0, done: 0, idle: 0 }, indicator: 'none', columns: [] };
     var lastWorkspaceBoard = { totalCount: 0, statuses: [], columns: [] };
 
@@ -809,6 +811,9 @@ enum MobileWebShellBuild8Compat {
       if (!dashboardModalOpen) return false;
       dashboardModalOpen = false;
       boardEditingWorkspaceId = null;
+      boardPointerDown = false;
+      var ov = document.getElementById('orca-compat-dashboard-overlay');
+      if (ov && ov.parentElement) ov.parentElement.removeChild(ov);
       var bd = document.getElementById('orca-compat-dashboard-backdrop');
       if (bd && bd.parentElement) bd.parentElement.removeChild(bd);
       var modal = document.getElementById('orca-compat-dashboard-modal');
@@ -900,6 +905,10 @@ enum MobileWebShellBuild8Compat {
               btn.style.borderRadius = '10px';
               btn.style.padding = '9px';
               btn.style.cursor = 'pointer';
+              btn.style.touchAction = 'manipulation';
+              btn.style.webkitTapHighlightColor = 'transparent';
+              btn.style.userSelect = 'none';
+              btn.style.webkitUserSelect = 'none';
               btn.style.display = 'flex';
               btn.style.flexDirection = 'column';
               btn.style.gap = '4px';
@@ -907,7 +916,9 @@ enum MobileWebShellBuild8Compat {
               btn.style.background = dark ? 'rgba(255,255,255,0.06)' : '#ffffff';
               btn.style.border = card.isFailed
                 ? ('1px solid ' + (dark ? '#ff6961' : '#d70015'))
-                : (dark ? '1px solid rgba(255,255,255,0.09)' : '1px solid rgba(0,0,0,0.08)');
+                : card.itemKind === 'bot-item'
+                  ? ('1px solid ' + (dark ? 'rgba(255,179,64,0.55)' : 'rgba(217,119,6,0.45)'))
+                  : (dark ? '1px solid rgba(255,255,255,0.09)' : '1px solid rgba(0,0,0,0.08)');
               btn.style.color = 'inherit';
 
               var top = document.createElement('div');
@@ -981,6 +992,20 @@ enum MobileWebShellBuild8Compat {
                 btn.appendChild(badge);
               }
 
+              if (card.itemKind === 'bot-item') {
+                var nyBadge = document.createElement('span');
+                nyBadge.setAttribute('data-orca-dashboard-bot-item-badge', '1');
+                nyBadge.style.alignSelf = 'flex-start';
+                nyBadge.style.fontSize = '10.5px';
+                nyBadge.style.fontWeight = '700';
+                nyBadge.style.padding = '2px 7px';
+                nyBadge.style.borderRadius = '999px';
+                nyBadge.style.background = dark ? 'rgba(255,179,64,0.18)' : 'rgba(217,119,6,0.14)';
+                nyBadge.style.color = dark ? '#ffb340' : '#b45309';
+                nyBadge.textContent = (activeConfig && activeConfig.dashboardNeedsYouLabel) || '需要你';
+                btn.appendChild(nyBadge);
+              }
+
               btn.addEventListener('click', function (ev) {
                 ev.preventDefault();
                 ev.stopPropagation();
@@ -989,7 +1014,9 @@ enum MobileWebShellBuild8Compat {
                   action: 'openDashboardCard',
                   worktreeId: String(card.worktreeId || ''),
                   paneKey: String(card.paneKey || ''),
-                  sessionId: String(card.sessionId || '')
+                  sessionId: String(card.sessionId || ''),
+                  botItem: String(card.botItem || ''),
+                  executionHost: String(card.executionHost || '')
                 });
               });
               list.appendChild(btn);
@@ -1157,6 +1184,10 @@ enum MobileWebShellBuild8Compat {
               mainBtn.style.textAlign = 'left';
               mainBtn.style.color = 'inherit';
               mainBtn.style.cursor = 'pointer';
+              mainBtn.style.touchAction = 'manipulation';
+              mainBtn.style.webkitTapHighlightColor = 'transparent';
+              mainBtn.style.userSelect = 'none';
+              mainBtn.style.webkitUserSelect = 'none';
               mainBtn.style.display = 'flex';
               mainBtn.style.flexDirection = 'column';
               mainBtn.style.gap = '3px';
@@ -1215,7 +1246,11 @@ enum MobileWebShellBuild8Compat {
                 ev.preventDefault();
                 ev.stopPropagation();
                 closeDashboardModal();
-                postEvent({ action: 'openWorkspaceCard', worktreeId: String(card.worktreeId || '') });
+                postEvent({
+                  action: 'openWorkspaceCard',
+                  worktreeId: String(card.worktreeId || ''),
+                  executionHost: String(card.executionHost || '')
+                });
               });
               box.appendChild(mainBtn);
 
@@ -1377,28 +1412,45 @@ enum MobileWebShellBuild8Compat {
 
     function renderDashboardModal(summary, workspaceBoard, forceRedraw) {
       if (!dashboardModalOpen) {
+        var oldOv = document.getElementById('orca-compat-dashboard-overlay');
+        if (oldOv && oldOv.parentElement) oldOv.parentElement.removeChild(oldOv);
         var oldBd = document.getElementById('orca-compat-dashboard-backdrop');
         if (oldBd && oldBd.parentElement) oldBd.parentElement.removeChild(oldBd);
         var oldM = document.getElementById('orca-compat-dashboard-modal');
         if (oldM && oldM.parentElement) oldM.parentElement.removeChild(oldM);
         return;
       }
+      if (!forceRedraw && boardPointerDown) return;
       var dark = isDarkTheme();
       var isWide = (window.innerWidth || 1024) >= 700;
+      var ov = document.getElementById('orca-compat-dashboard-overlay');
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.id = 'orca-compat-dashboard-overlay';
+        ov.style.position = 'fixed';
+        ov.style.inset = '0';
+        ov.style.zIndex = '2147483002';
+        ov.style.display = 'flex';
+        ov.style.alignItems = 'center';
+        ov.style.justifyContent = 'center';
+        ov.style.padding = isWide ? '16px' : '12px';
+        ov.style.boxSizing = 'border-box';
+        document.body.appendChild(ov);
+      }
+
       var bd = document.getElementById('orca-compat-dashboard-backdrop');
       if (!bd) {
         bd = document.createElement('div');
         bd.id = 'orca-compat-dashboard-backdrop';
-        bd.style.position = 'fixed';
+        bd.style.position = 'absolute';
         bd.style.inset = '0';
-        bd.style.zIndex = '2147483002';
         bd.style.background = 'rgba(0,0,0,0.34)';
         bd.addEventListener('click', function (ev) {
           ev.preventDefault();
           ev.stopPropagation();
           closeDashboardModal();
         });
-        document.body.appendChild(bd);
+        ov.appendChild(bd);
       }
 
       var modal = document.getElementById('orca-compat-dashboard-modal');
@@ -1407,27 +1459,43 @@ enum MobileWebShellBuild8Compat {
         modal.id = 'orca-compat-dashboard-modal';
         modal.setAttribute('role', 'dialog');
         modal.setAttribute('aria-modal', 'true');
-        modal.style.position = 'fixed';
-        modal.style.left = '50%';
-        modal.style.top = '50%';
-        modal.style.transform = 'translate(-50%, -50%)';
+        modal.style.position = 'relative';
+        modal.style.zIndex = '1';
         modal.style.width = isWide ? 'min(980px, calc(100vw - 32px))' : 'calc(100vw - 24px)';
         modal.style.height = 'min(78vh, 640px)';
-        modal.style.zIndex = '2147483003';
         modal.style.borderRadius = '16px';
         modal.style.display = 'flex';
         modal.style.flexDirection = 'column';
         modal.style.overflow = 'hidden';
         modal.style.boxShadow = '0 14px 38px rgba(0,0,0,0.28)';
         modal.style.boxSizing = 'border-box';
-        document.body.appendChild(modal);
+        var markDown = function () {
+          boardPointerDown = true;
+          if (boardPointerClearTimer) { clearTimeout(boardPointerClearTimer); boardPointerClearTimer = 0; }
+        };
+        var markUp = function () {
+          if (boardPointerClearTimer) clearTimeout(boardPointerClearTimer);
+          boardPointerClearTimer = setTimeout(function () {
+            boardPointerClearTimer = 0;
+            boardPointerDown = false;
+          }, 260);
+        };
+        modal.addEventListener('touchstart', markDown, { passive: true });
+        modal.addEventListener('touchend', markUp, { passive: true });
+        modal.addEventListener('touchcancel', markUp, { passive: true });
+        modal.addEventListener('pointerdown', markDown, { passive: true });
+        modal.addEventListener('pointerup', markUp, { passive: true });
+        modal.addEventListener('pointercancel', markUp, { passive: true });
+        ov.appendChild(modal);
       }
       modal.style.width = isWide ? 'min(980px, calc(100vw - 32px))' : 'calc(100vw - 24px)';
       modal.style.background = dark ? '#1c1c1e' : '#f8f8fa';
       modal.style.border = dark ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(0,0,0,0.10)';
       modal.style.color = dark ? '#f2f2f7' : '#1c1c1e';
 
-      var sig = JSON.stringify(summary) + '|' + JSON.stringify(workspaceBoard) + '|' + boardActiveTab + '|' + boardNarrowAgentBucket + '|' + boardNarrowWorkspaceStatusId + '|' + String(boardEditingWorkspaceId || '') + '|' + (isWide ? 'w' : 'n') + '|' + (dark ? 'd' : 'l');
+      var summaryForSig = summary ? { totalCount: summary.totalCount, counts: summary.counts, indicator: summary.indicator, columns: summary.columns } : null;
+      var boardForSig = workspaceBoard ? { totalCount: workspaceBoard.totalCount, statuses: workspaceBoard.statuses, columns: workspaceBoard.columns } : null;
+      var sig = JSON.stringify(summaryForSig) + '|' + JSON.stringify(boardForSig) + '|' + boardActiveTab + '|' + boardNarrowAgentBucket + '|' + boardNarrowWorkspaceStatusId + '|' + String(boardEditingWorkspaceId || '') + '|' + (isWide ? 'w' : 'n') + '|' + (dark ? 'd' : 'l');
       if (!forceRedraw && modal.getAttribute('data-board-sig') === sig) return;
       modal.setAttribute('data-board-sig', sig);
       modal.textContent = '';

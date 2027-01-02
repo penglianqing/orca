@@ -5,7 +5,9 @@ import type { RuntimeWorktreeAgentRow } from '#shared/worktree/catalog/runtime-w
 import { dispatchHardwareKeyboardShortcut } from '../platform/keyboard/hardware-keyboard'
 import {
   buildAgentDashboardFromWorktrees,
+  extractBotDashboardMetaFromPayload,
   extractBotNamesByWorktreeId,
+  extractBotNeedsYouItemsFromPayload,
   extractDashboardWorktreesFromPayload
 } from './agent-dashboard-model'
 import {
@@ -322,5 +324,79 @@ describe('Dual-tab Agent Dashboard & Workspace Board (Build 9 Option B)', () => 
       dispatchHardwareKeyboardShortcut('escape')
     })
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('aggregates Bot needs_you items into Needs you column with amber dot, bot-item:<uid> route, snooze filter, and fallback', () => {
+    const botsPayload = {
+      bots: [
+        { id: 'bot-1', name: 'Release Bot', folderWorkspaceId: 'fw-1', chatSessionId: 'home-1' },
+        { id: 'bot-2', name: 'Fallback Bot', folderWorkspaceId: 'fw-2', chatSessionId: 'home-2' }
+      ],
+      needsYou: { 'bot-1': 1, 'bot-2': 2 }
+    }
+    const { bots, needsYouCounts } = extractBotDashboardMetaFromPayload(botsPayload)
+    expect(needsYouCounts).toEqual({ 'bot-1': 1, 'bot-2': 2 })
+
+    const itemsPayload = {
+      items: [
+        {
+          uid: 'item-uid-69',
+          number: 69,
+          title: 'Board jump verification',
+          status: 'needs_you',
+          question: { gist: 'Confirm build 12 rollout?' },
+          snoozedUntil: null,
+          lastActivityAt: NOW - 30_000,
+          updatedAt: NOW - 30_000,
+          createdAt: NOW - 60_000
+        },
+        {
+          uid: 'item-uid-snoozed',
+          number: 70,
+          title: 'Snoozed item',
+          status: 'needs_you',
+          snoozedUntil: NOW + 60_000,
+          lastActivityAt: NOW - 10_000
+        },
+        {
+          uid: 'item-uid-done',
+          number: 68,
+          title: 'Closed item',
+          status: 'done',
+          lastActivityAt: NOW - 10_000
+        }
+      ]
+    }
+    const bot1Items = extractBotNeedsYouItemsFromPayload(itemsPayload, bots[0]!, NOW)
+    expect(bot1Items).toHaveLength(1)
+    expect(bot1Items[0]?.uid).toBe('item-uid-69')
+
+    const summary = buildAgentDashboardFromWorktrees({
+      defaultHostId: 'host-1',
+      worktrees: [],
+      botNeedsYouItems: bot1Items,
+      botNeedsYouFallbacks: [
+        { bot: bots[0]!, count: 1 },
+        { bot: bots[1]!, count: 2 }
+      ],
+      now: NOW
+    })
+
+    expect(summary.counts['needs-you']).toBe(2)
+    expect(summary.indicator).toBe('needs-you')
+    const needsYouCards = summary.columns[0]?.cards ?? []
+    const itemCard = needsYouCards.find((c) => c.paneKey === 'bot-item:item-uid-69')
+    expect(itemCard).toBeDefined()
+    expect(itemCard?.worktreeId).toBe('folder:fw-1')
+    expect(itemCard?.workspaceName).toBe('Release Bot')
+    expect(itemCard?.title).toBe('#69 Board jump verification')
+    expect(itemCard?.statusText).toBe('Confirm build 12 rollout?')
+    expect(itemCard?.itemKind).toBe('bot-item')
+    expect(itemCard?.sessionId).toBeNull()
+
+    // Bot 2 had no loaded item list yet -> fallback card opens items list
+    const fallbackCard = needsYouCards.find((c) => c.botItem === 'list')
+    expect(fallbackCard).toBeDefined()
+    expect(fallbackCard?.worktreeId).toBe('folder:fw-2')
   })
 })

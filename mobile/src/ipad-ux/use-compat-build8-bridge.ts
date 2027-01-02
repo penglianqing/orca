@@ -24,17 +24,13 @@ import {
 import {
   activateCompatSessionTab,
   cycleCompatSessionTab,
-  interceptCompatTabCloseError,
   mergeCompatContextSummary,
   promptAndRunCompatCompact,
   routeCompatBuild8Event,
   type CompatBuild8BridgeEvent
 } from './compat-build8-actions'
-import {
-  resolveCompatBuild8Config,
-  type CompatBuild8Config,
-  type CompatContextSummary
-} from './compat-build8-config'
+import { resolveCompatBuild8Config, type CompatContextSummary } from './compat-build8-config'
+import { processCompatBridgeRpcResponse, stripWorktreeIdPrefix } from './compat-build8-rpc-tap'
 import {
   applyCompatSessionOption,
   extractRuntimeFenceFromPayload,
@@ -42,6 +38,7 @@ import {
   refreshCompatModelOptions,
   type CompatSessionModelCatalog
 } from './compat-model-options'
+import type { CompatSessionNavTarget } from './compat-session-route'
 
 const BOT_MAIN_CLICK_WINDOW_MS = 1_800
 const COMPACT_TIMEOUT_MS = 90_000
@@ -57,24 +54,8 @@ export function useCompatBuild8Bridge(args: {
   readonly viewRef: { readonly current: OrcaMobileWebShellViewHandle | null }
   readonly onEscapeDismissBigBang: () => boolean
   readonly onRewriteToHomeChat: (worktreeId: string, chatSessionId: string) => void
-  readonly onOpenDashboardCard?: (worktreeId: string, paneKey?: string) => void
-}): {
-  readonly compatBuild8Config: CompatBuild8Config | null
-  readonly handleCompatBuild8Event: (event: CompatBuild8Event) => void
-  readonly handleBridgeRpcResponse: (
-    method: string,
-    params: unknown,
-    response: RpcResponse
-  ) => Promise<RpcResponse | void>
-  readonly handleBridgeSubscriptionEvent: (
-    method: string,
-    params: unknown,
-    payload: unknown
-  ) => void
-  readonly rewriteRouteHref: (href: string) => string
-  readonly recordPageLocation: (href: string) => void
-  readonly focusComposerInWebShell: () => void
-} {
+  readonly onOpenDashboardCard?: (target: CompatSessionNavTarget) => void
+}) {
   const {
     hostId,
     colorScheme,
@@ -116,7 +97,6 @@ export function useCompatBuild8Bridge(args: {
   const activeTabIdByWorktreeRef = useRef<Map<string, string>>(new Map())
   const compactTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Read-only initial fetch of bots.list so folderWorkspaceId -> chatSessionId is ready on first tap.
   useEffect(() => {
     if (Platform.OS !== 'ios' || !client || connState !== 'connected') {
       return
@@ -149,7 +129,6 @@ export function useCompatBuild8Bridge(args: {
     []
   )
 
-  // Keep active worktree / session in sync with initial route props.
   useEffect(() => {
     const wt =
       (typeof initialParams.worktreeId === 'string' && initialParams.worktreeId) ||
@@ -187,13 +166,15 @@ export function useCompatBuild8Bridge(args: {
       if (!parsed.agentSessionId) {
         setContextSummary(null)
       }
-      // Wide-layout in-page navigation: if a Bot main row was just clicked and the stock bundle
-      // opened a side-chat pane instead of Home Chat, redirect cleanly to Home Chat.
       if (parsed.worktreeId && isRecentBotMainClick()) {
         const homeChatSessionId = botHomeChatsRef.current[parsed.worktreeId]
         if (homeChatSessionId && parsed.agentSessionId !== homeChatSessionId) {
+          const targetWorktreeId = parsed.worktreeId
           lastSidebarClickRef.current = null
-          onRewriteToHomeChat(parsed.worktreeId, homeChatSessionId)
+          pendingTargetSessionIdRef.current = homeChatSessionId
+          // Defer past MobileWebShellScreen's synchronous openTarget.recordLocation(href)
+          // so the pageRoute trail update does not overwrite our params.open Home Chat rewrite.
+          setTimeout(() => onRewriteToHomeChat(targetWorktreeId, homeChatSessionId), 0)
         }
       }
     },
@@ -231,18 +212,15 @@ export function useCompatBuild8Bridge(args: {
     if (activeSessionIdRef.current && sessionId !== activeSessionIdRef.current) {
       return
     }
-    const cachedModel = modelBySessionRef.current.get(sessionId) ?? null
-    const cachedModelCatalog = modelCatalogBySessionRef.current.get(sessionId) ?? null
-    const compactSupported = compactSupportBySessionRef.current.get(sessionId)
     setContextSummary((prev) =>
       mergeCompatContextSummary({
         prev,
         sessionId,
         extracted,
         compactingState,
-        compactSupported,
-        cachedModel,
-        cachedModelCatalog
+        compactSupported: compactSupportBySessionRef.current.get(sessionId),
+        cachedModel: modelBySessionRef.current.get(sessionId) ?? null,
+        cachedModelCatalog: modelCatalogBySessionRef.current.get(sessionId) ?? null
       })
     )
   }, [])
@@ -261,8 +239,6 @@ export function useCompatBuild8Bridge(args: {
           setContextSummary(null)
         }
       }
-      // P0-1 guarantee: when opening a Bot main row with explicit Home Chat paneKey,
-      // ensure 1.4.330 WebShell activates that Home Chat tab even if desktop had a side chat active.
       const pendingSid = pendingTargetSessionIdRef.current
       if (pendingSid && client && worktreeId === activeWorktreeIdRef.current) {
         const targetTab = tabs.find((tab) => tab.sessionId === pendingSid)
@@ -281,88 +257,27 @@ export function useCompatBuild8Bridge(args: {
   )
 
   const handleBridgeRpcResponse = useCallback(
-    async (method: string, params: unknown, response: RpcResponse): Promise<RpcResponse | void> => {
-      const paramRec =
-        params && typeof params === 'object' && !Array.isArray(params)
-          ? (params as Record<string, unknown>)
-          : null
-
-      // P0-1 & Build 9 Dashboard: Keep bot home chat map and bot names fresh on bots.list.
-      if (method === 'bots.list' && response.ok) {
-        dashboard.ingestBotsPayload(response.result)
-        const map = extractBotHomeChatMap(response.result)
-        if (Object.keys(map).length > 0) {
-          setBotHomeChats(map)
-        }
-        return
-      }
-      if (method === 'worktree.ps' && response.ok) {
-        dashboard.ingestWorktreePayload(response.result)
-        return
-      }
-      if ((method === 'settings.get' || method === 'uiChrome.get') && response.ok) {
-        dashboard.ingestSettingsPayload(response.result)
-        return
-      }
-
-      // Track open tabs per worktree for P0-6 Cmd+Shift+[/] tab switching and active session ID.
-      if (method === 'session.tabs.list' && response.ok) {
-        const rawWorktree = typeof paramRec?.worktree === 'string' ? paramRec.worktree : ''
-        const worktreeId = rawWorktree.startsWith('id:') ? rawWorktree.slice(3) : rawWorktree
-        if (worktreeId) {
-          syncTabsForWorktree(worktreeId, response.result)
-        }
-        return
-      }
-      if (method === 'session.tabs.activate' && response.ok) {
-        const rawWorktree = typeof paramRec?.worktree === 'string' ? paramRec.worktree : ''
-        const worktreeId = rawWorktree.startsWith('id:') ? rawWorktree.slice(3) : rawWorktree
-        const tabId = typeof paramRec?.tabId === 'string' ? paramRec.tabId : ''
-        if (worktreeId && tabId) {
-          activeTabIdByWorktreeRef.current.set(worktreeId, tabId)
-          const matched = tabsByWorktreeRef.current.get(worktreeId)?.find((t) => t.id === tabId)
-          if (matched?.type === 'agent-session' && matched.sessionId) {
-            activeSessionIdRef.current = matched.sessionId
-          } else if (matched && matched.type !== 'agent-session') {
-            activeSessionIdRef.current = null
-            setContextSummary(null)
-          }
-        }
-        return
-      }
-
-      // P0-5 / Build 9-10: Capture contextUsage, compact support, fence & current model from session RPCs.
-      if (
-        response.ok &&
-        (method === 'nativeChat.readSession' ||
-          method === 'agentSession.options' ||
-          method === 'agentSession.setOption' ||
-          method === 'agentSession.setOptions' ||
-          method === 'agentSession.setModel' ||
-          method === 'agentSession.history' ||
-          method === 'agentSession.commands')
-      ) {
-        const sid =
-          (typeof paramRec?.sessionId === 'string' && paramRec.sessionId) ||
-          activeSessionIdRef.current
-        if (sid) {
-          activeSessionIdRef.current = sid
-          updateContextUsage(sid, response.result)
-        }
-        return
-      }
-
-      // P0-3: Intercept editor_tab_has_unsaved_draft on session.tabs.close from 1.4.330 WebShell.
-      if (method === 'session.tabs.close' && !response.ok && client) {
-        return interceptCompatTabCloseError({
-          client,
-          paramRec,
-          response,
-          t,
-          onSuppressGenericToast: () => setSuppressCloseToastUntil(Date.now() + 3_200)
-        })
-      }
-    },
+    (method: string, params: unknown, response: RpcResponse): Promise<RpcResponse | void> =>
+      processCompatBridgeRpcResponse({
+        method,
+        params,
+        response,
+        client,
+        t,
+        activeSessionIdRef,
+        tabsByWorktreeRef,
+        activeTabIdByWorktreeRef,
+        onBotHomeChats: setBotHomeChats,
+        onIngestBots: dashboard.ingestBotsPayload,
+        onIngestBotItems: dashboard.ingestBotItemsPayload,
+        onNotifyBotsChanged: dashboard.notifyBotsChanged,
+        onIngestWorktrees: dashboard.ingestWorktreePayload,
+        onIngestSettings: dashboard.ingestSettingsPayload,
+        onSyncTabs: syncTabsForWorktree,
+        onClearContext: () => setContextSummary(null),
+        onUpdateContext: updateContextUsage,
+        onSuppressCloseToast: () => setSuppressCloseToastUntil(Date.now() + 3_200)
+      }),
     [client, dashboard, syncTabsForWorktree, t, updateContextUsage]
   )
 
@@ -375,12 +290,12 @@ export function useCompatBuild8Bridge(args: {
       if (method.startsWith('worktree.') || method.startsWith('sidebarFeed.')) {
         dashboard.ingestWorktreePayload(payload)
       }
+      if (method === 'botsChanged' || method.startsWith('bots.')) {
+        dashboard.notifyBotsChanged()
+      }
       if (method === 'session.tabs.subscribe') {
-        const rawWorktree = typeof paramRec?.worktree === 'string' ? paramRec.worktree : ''
         const worktreeId =
-          (rawWorktree.startsWith('id:') ? rawWorktree.slice(3) : rawWorktree) ||
-          activeWorktreeIdRef.current ||
-          ''
+          stripWorktreeIdPrefix(paramRec?.worktree) || activeWorktreeIdRef.current || ''
         if (worktreeId) {
           syncTabsForWorktree(worktreeId, payload)
         }
@@ -458,21 +373,14 @@ export function useCompatBuild8Bridge(args: {
     void viewRef.current?.focusCompatComposer?.()
   }, [viewRef])
 
-  // Wire native GCKeyboard hardware shortcuts into the active WebShell session screen.
   useHardwareKeyboardShortcut(['prevTab', 'nextTab', 'focusComposer', 'escape'], (shortcut) => {
     if (shortcut === 'prevTab') {
       cycleSessionTab(-1)
-      return
-    }
-    if (shortcut === 'nextTab') {
+    } else if (shortcut === 'nextTab') {
       cycleSessionTab(1)
-      return
-    }
-    if (shortcut === 'focusComposer') {
+    } else if (shortcut === 'focusComposer') {
       focusComposerInWebShell()
-      return
-    }
-    if (shortcut === 'escape') {
+    } else if (shortcut === 'escape') {
       if (onEscapeDismissBigBang()) {
         setTimeout(() => focusComposerInWebShell(), 80)
       } else {
@@ -489,11 +397,16 @@ export function useCompatBuild8Bridge(args: {
         },
         onRefreshQuota: quota.refresh,
         onRefreshDashboard: dashboard.refresh,
-        onOpenDashboardCard: (worktreeId, paneKey, sid) => {
-          if (sid) {
-            pendingTargetSessionIdRef.current = sid
-          }
-          onOpenDashboardCard?.(worktreeId, paneKey)
+        onOpenDashboardCard: (target) => {
+          // Board jumps must never be hijacked by Build 8's Bot main row -> Home Chat rewrite.
+          lastSidebarClickRef.current = null
+          pendingTargetSessionIdRef.current = target.sessionId ?? null
+          onOpenDashboardCard?.({
+            worktreeId: target.worktreeId,
+            paneKey: target.paneKey,
+            botItem: target.botItem,
+            executionHost: target.executionHost
+          })
         },
         onSetWorkspaceStatus: dashboard.setWorkspaceStatus,
         onRequestCompact: (sessionId) => {

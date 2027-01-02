@@ -1,10 +1,15 @@
 import { useCallback, useMemo, useState } from 'react'
 import { ListFilter } from 'lucide-react-native'
+import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
 import { botHomeWorktreeId } from '../bots/core/host-bots-read'
 import {
   buildAgentDashboardFromWorktrees,
   type AgentDashboardCard
 } from '../dashboard/agent-dashboard-model'
+import {
+  useNativeBotNeedsYouItems,
+  type NativeAskingBotTarget
+} from '../dashboard/use-native-bot-needs-you-items'
 import {
   buildWorkspaceBoardFromWorktrees,
   type WorkspaceBoardCard
@@ -12,6 +17,7 @@ import {
 import { useNow } from '../hooks/use-now'
 import { SidebarQuotaBar } from '../quota/SidebarQuotaBar'
 import { useCompactHostQuota } from '../quota/use-compact-host-quota'
+import { useOpenMobileSession } from '../session/use-open-mobile-session'
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import type { HostScreenController } from './use-host-screen-controller'
@@ -59,20 +65,38 @@ export function HostBottomBar({
     state
   } = controller
   const quota = useCompactHostQuota({ hostId, client, connState, lastConnectedAt })
+  const openMobileSession = useOpenMobileSession()
   const now = useNow(30_000)
   const [dashboardRefreshing, setDashboardRefreshing] = useState(false)
 
-  const botNamesByWorktreeId = useMemo(() => {
+  const { botNamesByWorktreeId, askingBotTargets } = useMemo(() => {
     const map: Record<string, string> = {}
+    const targets: NativeAskingBotTarget[] = []
     for (const listing of bots) {
       if (listing.kind === 'listed') {
         for (const bot of listing.bots) {
           map[botHomeWorktreeId(bot)] = bot.name
+          const count = listing.needsYou?.[bot.id] ?? 0
+          if (count > 0) {
+            targets.push({
+              bot: {
+                id: bot.id,
+                name: bot.name,
+                folderWorkspaceId: bot.folderWorkspaceId,
+                chatSessionId: bot.chatSessionId,
+                executionHost: listing.hostId === LOCAL_EXECUTION_HOST_ID ? null : listing.hostId
+              },
+              count,
+              client: connState === 'connected' ? client : null
+            })
+          }
         }
       }
     }
-    return map
-  }, [bots])
+    return { botNamesByWorktreeId: map, askingBotTargets: targets }
+  }, [bots, client, connState])
+
+  const botNeedsYou = useNativeBotNeedsYouItems(askingBotTargets)
 
   const dashboardSummary = useMemo(
     () =>
@@ -80,10 +104,20 @@ export function HostBottomBar({
         defaultHostId: hostId ?? '',
         worktrees: displayWorktrees,
         botNamesByWorktreeId,
+        botNeedsYouItems: botNeedsYou.items,
+        botNeedsYouFallbacks: botNeedsYou.fallbacks,
         now,
         t
       }),
-    [botNamesByWorktreeId, displayWorktrees, hostId, now, t]
+    [
+      botNamesByWorktreeId,
+      botNeedsYou.fallbacks,
+      botNeedsYou.items,
+      displayWorktrees,
+      hostId,
+      now,
+      t
+    ]
   )
 
   const workspaceBoardSummary = useMemo(
@@ -104,22 +138,35 @@ export function HostBottomBar({
       return
     }
     setDashboardRefreshing(true)
-    void catalog.fetchWorktrees().finally(() => setDashboardRefreshing(false))
-  }, [catalog, dashboardRefreshing])
+    void Promise.all([catalog.fetchWorktrees(), botNeedsYou.refresh()]).finally(() =>
+      setDashboardRefreshing(false)
+    )
+  }, [botNeedsYou, catalog, dashboardRefreshing])
 
   const openDashboardCard = useCallback(
     (card: AgentDashboardCard) => {
+      if (card.botItem && hostId) {
+        openMobileSession({
+          hostId,
+          worktreeId: card.worktreeId,
+          name: card.workspaceName,
+          botItem: card.botItem,
+          ...(card.executionHost ? { executionHost: card.executionHost } : {})
+        })
+        return
+      }
       const matched = displayWorktrees.find((wt) => wt.worktreeId === card.worktreeId)
       actions.openWorktreeSession(
         matched ?? {
           worktreeId: card.worktreeId,
           displayName: card.workspaceName,
-          repo: card.workspaceName
+          repo: card.workspaceName,
+          ...(card.executionHost ? { hostId: card.executionHost } : {})
         },
-        card.paneKey
+        card.paneKey || undefined
       )
     },
-    [actions, displayWorktrees]
+    [actions, displayWorktrees, hostId, openMobileSession]
   )
 
   const openWorkspaceCard = useCallback(

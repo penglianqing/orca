@@ -110,6 +110,7 @@ export function AgentDashboardModal({
       style={({ pressed }) => [
         styles.cardItem,
         card.isFailed && styles.cardItemFailed,
+        card.itemKind === 'bot-item' && styles.cardItemAttention,
         pressed && pressedStyle
       ]}
     >
@@ -147,6 +148,14 @@ export function AgentDashboardModal({
           <View testID={`agent-dashboard-failed:${card.id}`} style={styles.failedBadge}>
             <AlertTriangle size={11} color={colors.statusRed} strokeWidth={2.2} />
             <Text style={styles.failedBadgeText}>{t('agentDashboard.failedBadge', 'Failed')}</Text>
+          </View>
+        </View>
+      ) : card.itemKind === 'bot-item' ? (
+        <View style={styles.badgeRow}>
+          <View testID={`agent-dashboard-bot-item:${card.id}`} style={styles.needsYouBadge}>
+            <Text style={styles.needsYouBadgeText}>
+              {t('agentDashboard.buckets.needsYou', 'Needs you')}
+            </Text>
           </View>
         </View>
       ) : null}

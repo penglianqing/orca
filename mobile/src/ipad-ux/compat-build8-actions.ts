@@ -27,8 +27,14 @@ export type CompatBuild8BridgeEvent =
       readonly worktreeId: string
       readonly paneKey?: string
       readonly sessionId?: string
+      readonly botItem?: string
+      readonly executionHost?: string
     }
-  | { readonly action: 'openWorkspaceCard'; readonly worktreeId: string }
+  | {
+      readonly action: 'openWorkspaceCard'
+      readonly worktreeId: string
+      readonly executionHost?: string
+    }
   | {
       readonly action: 'setWorkspaceStatus'
       readonly worktreeId: string
@@ -50,11 +56,13 @@ export function routeCompatBuild8Event(
     readonly onSidebarRowClick: (kind: 'main' | 'child') => void
     readonly onRefreshQuota: () => void
     readonly onRefreshDashboard: () => void
-    readonly onOpenDashboardCard: (
-      worktreeId: string,
-      paneKey?: string,
-      sessionId?: string | null
-    ) => void
+    readonly onOpenDashboardCard: (target: {
+      readonly worktreeId: string
+      readonly paneKey?: string
+      readonly sessionId?: string | null
+      readonly botItem?: string
+      readonly executionHost?: string
+    }) => void
     readonly onSetWorkspaceStatus: (worktreeId: string, workspaceStatus: string) => void
     readonly onRequestCompact: (sessionId?: string) => void
     readonly onRefreshModelOptions: (sessionId?: string) => void
@@ -75,14 +83,22 @@ export function routeCompatBuild8Event(
       handlers.onRefreshDashboard()
       return
     case 'openDashboardCard':
-      handlers.onOpenDashboardCard(
-        event.worktreeId,
-        event.paneKey || undefined,
-        event.sessionId || extractAgentSessionIdFromPaneKey(event.paneKey)
-      )
+      handlers.onOpenDashboardCard({
+        worktreeId: event.worktreeId,
+        paneKey: event.paneKey || undefined,
+        sessionId: event.sessionId || extractAgentSessionIdFromPaneKey(event.paneKey),
+        botItem: event.botItem || undefined,
+        executionHost: event.executionHost || undefined
+      })
       return
     case 'openWorkspaceCard':
-      handlers.onOpenDashboardCard(event.worktreeId, undefined, null)
+      handlers.onOpenDashboardCard({
+        worktreeId: event.worktreeId,
+        paneKey: undefined,
+        sessionId: null,
+        botItem: undefined,
+        executionHost: event.executionHost || undefined
+      })
       return
     case 'setWorkspaceStatus':
       handlers.onSetWorkspaceStatus(event.worktreeId, event.workspaceStatus)

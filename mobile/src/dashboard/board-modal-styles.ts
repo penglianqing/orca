@@ -331,6 +331,20 @@ export const boardModalStylesSheet = themedStyleSheet((colors) => ({
     fontSize: 10.5,
     fontWeight: '700'
   },
+  needsYouBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(255,159,10,0.16)'
+  },
+  needsYouBadgeText: {
+    color: colors.statusAmber,
+    fontSize: 10.5,
+    fontWeight: '700'
+  },
   subtitleRow: {
     flexDirection: 'row',
     alignItems: 'center',

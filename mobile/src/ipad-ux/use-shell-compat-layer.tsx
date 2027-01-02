@@ -13,8 +13,7 @@ import {
   isNativePencilKitDrawingSupported
 } from '../platform/drawing/native-pencilkit'
 import { chatPaneKey } from '#shared/agent-session/view/chat-pane-address'
-import { mobileSessionPathname } from '../session/mobile-session-route'
-import { nextPaneIntent, SESSION_PANE_INTENT_PARAM } from '../session/session-pane-intent'
+import { dispatchCompatSessionNavigation } from './compat-session-route'
 import { useCompatVncBridge } from '../vnc/use-compat-vnc-bridge'
 import { useCompatBuild8Bridge } from './use-compat-build8-bridge'
 
@@ -22,21 +21,25 @@ export function useShellCompatLayer(args: {
   readonly hostId: string
   readonly colorScheme: 'dark' | 'light'
   readonly pageRoute: BridgeInitRoute
+  readonly pageVersion: number | null
   readonly routeGrants: readonly string[]
   readonly overlay: boolean
   readonly t: Translate
   readonly compatDrawingArm: { readonly arm: () => void; readonly disarm: () => void }
   readonly publishRouteRef: { readonly current: ((next: BridgeInitRoute) => void) | null }
+  readonly openPageRoute: (href: string, replace?: boolean) => void
 }) {
   const {
     hostId,
     colorScheme,
     pageRoute,
+    pageVersion,
     routeGrants,
     overlay,
     t,
     compatDrawingArm,
-    publishRouteRef
+    publishRouteRef,
+    openPageRoute
   } = args
 
   const compatDrawingConfig = useMemo(
@@ -76,23 +79,23 @@ export function useShellCompatLayer(args: {
       return false
     },
     onRewriteToHomeChat: (worktreeId, chatSessionId) => {
-      publishRouteRef.current?.({
-        pathname: mobileSessionPathname(hostId, worktreeId),
-        params: {
-          ...pageRoute.params,
-          paneKey: chatPaneKey(chatSessionId),
-          [SESSION_PANE_INTENT_PARAM]: nextPaneIntent()
-        }
+      dispatchCompatSessionNavigation({
+        hostId,
+        pageRoute,
+        pageVersion,
+        target: { worktreeId, paneKey: chatPaneKey(chatSessionId) },
+        publishRoute: publishRouteRef.current,
+        openPageRoute
       })
     },
-    onOpenDashboardCard: (worktreeId, paneKey) => {
-      publishRouteRef.current?.({
-        pathname: mobileSessionPathname(hostId, worktreeId),
-        params: {
-          ...pageRoute.params,
-          ...(paneKey ? { paneKey } : {}),
-          [SESSION_PANE_INTENT_PARAM]: nextPaneIntent()
-        }
+    onOpenDashboardCard: (target) => {
+      dispatchCompatSessionNavigation({
+        hostId,
+        pageRoute,
+        pageVersion,
+        target,
+        publishRoute: publishRouteRef.current,
+        openPageRoute
       })
     }
   })

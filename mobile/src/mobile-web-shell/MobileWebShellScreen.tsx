@@ -318,11 +318,13 @@ export function MobileWebShellScreen({
     hostId,
     colorScheme,
     pageRoute,
+    pageVersion: state.kind === 'ready' ? (state.compat.pageVersion ?? 0) : null,
     routeGrants: effectiveGrants.routeGrants,
     overlay,
     t,
     compatDrawingArm,
-    publishRouteRef
+    publishRouteRef,
+    openPageRoute
   })
 
   const bridge = useMobileWebShellBridge({

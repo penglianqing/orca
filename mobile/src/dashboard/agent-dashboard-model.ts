@@ -1,4 +1,5 @@
 import { chatPaneKeySessionId } from '#shared/agent-session/view/chat-pane-address'
+import type { ExecutionHostId } from '#shared/execution-host/execution-host'
 import type { RuntimeWorktreeAgentRow } from '#shared/worktree/catalog/runtime-worktree-contracts'
 import { agentStatusGroup } from '../agents/agent-list-rows'
 import type { Translate } from '../i18n/mobile-i18n'
@@ -10,6 +11,20 @@ import {
   formatTimeAgo,
   type AgentDotState
 } from '../worktree/agent-lineage/agent-row-display'
+import {
+  buildBotNeedsYouCards,
+  type DashboardBotNeedsYouFallback,
+  type DashboardBotNeedsYouItem
+} from './bot-needs-you-dashboard'
+
+export {
+  extractBotDashboardMetaFromPayload,
+  extractBotNamesByWorktreeId,
+  extractBotNeedsYouItemsFromPayload,
+  type DashboardBotMeta,
+  type DashboardBotNeedsYouFallback,
+  type DashboardBotNeedsYouItem
+} from './bot-needs-you-dashboard'
 
 export type AgentDashboardBucket = 'needs-you' | 'working' | 'done' | 'idle'
 
@@ -27,6 +42,8 @@ export type AgentDashboardCard = Readonly<{
   hostId: string
   worktreeId: string
   paneKey: string
+  botItem?: string | null
+  executionHost?: ExecutionHostId | null
   sessionId: string | null
   workspaceName: string
   title: string
@@ -39,6 +56,7 @@ export type AgentDashboardCard = Readonly<{
   ageLabel: string
   agentType: string | null
   isBot: boolean
+  itemKind?: 'agent' | 'bot-item'
 }>
 
 export type AgentDashboardColumn = Readonly<{
@@ -56,6 +74,7 @@ export type AgentDashboardSummary = Readonly<{
 
 export type DashboardWorktreeSource = Readonly<{
   hostId?: string
+  executionHost?: ExecutionHostId
   worktreeId: string
   workspaceKind?: 'git' | 'folder-workspace'
   workspaceStatus?: string
@@ -180,10 +199,20 @@ export function buildAgentDashboardFromWorktrees(args: {
   readonly defaultHostId: string
   readonly worktrees: readonly DashboardWorktreeSource[]
   readonly botNamesByWorktreeId?: Readonly<Record<string, string>>
+  readonly botNeedsYouItems?: readonly DashboardBotNeedsYouItem[]
+  readonly botNeedsYouFallbacks?: readonly DashboardBotNeedsYouFallback[]
   readonly now?: number
   readonly t?: Translate
 }): AgentDashboardSummary {
-  const { defaultHostId, worktrees, botNamesByWorktreeId, now = Date.now(), t = FALLBACK_T } = args
+  const {
+    defaultHostId,
+    worktrees,
+    botNamesByWorktreeId,
+    botNeedsYouItems = [],
+    botNeedsYouFallbacks = [],
+    now = Date.now(),
+    t = FALLBACK_T
+  } = args
   const buckets: Record<AgentDashboardBucket, AgentDashboardCard[]> = {
     'needs-you': [],
     working: [],
@@ -191,6 +220,17 @@ export function buildAgentDashboardFromWorktrees(args: {
     idle: []
   }
   const seenKeys = new Set<string>()
+
+  buckets['needs-you'].push(
+    ...buildBotNeedsYouCards({
+      defaultHostId,
+      botNeedsYouItems,
+      botNeedsYouFallbacks,
+      seenKeys,
+      now,
+      t
+    })
+  )
 
   for (const wt of worktrees) {
     if (!wt || wt.isArchived === true || !Array.isArray(wt.agents) || wt.agents.length === 0) {
@@ -234,6 +274,8 @@ export function buildAgentDashboardFromWorktrees(args: {
         hostId,
         worktreeId: wt.worktreeId,
         paneKey: agent.paneKey,
+        botItem: null,
+        executionHost: wt.executionHost ?? null,
         sessionId: extractSessionId(agent.paneKey),
         workspaceName,
         title,
@@ -245,7 +287,8 @@ export function buildAgentDashboardFromWorktrees(args: {
         timeAt,
         ageLabel,
         agentType: asNonEmptyString(agent.agentType),
-        isBot
+        isBot,
+        itemKind: 'agent'
       })
     }
   }
@@ -332,21 +375,4 @@ export function extractDashboardWorktreesFromPayload(
     })
   }
   return out
-}
-
-/** Extract `folderWorkspaceId -> bot.name` from a `bots.list` RPC payload (zero hardcoded names). */
-export function extractBotNamesByWorktreeId(payload: unknown): Record<string, string> {
-  const root = asRecord(payload)
-  const nested = asRecord(root?.result) ?? root
-  const rawBots = Array.isArray(nested?.bots) ? nested.bots : Array.isArray(payload) ? payload : []
-  const map: Record<string, string> = {}
-  for (const item of rawBots) {
-    const rec = asRecord(item)
-    const worktreeId = asNonEmptyString(rec?.folderWorkspaceId)
-    const name = asNonEmptyString(rec?.name)
-    if (worktreeId && name) {
-      map[worktreeId] = name
-    }
-  }
-  return map
 }

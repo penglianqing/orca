@@ -13,6 +13,10 @@ import {
   type DashboardWorktreeSource
 } from '../../dashboard/agent-dashboard-model'
 import {
+  collectAskingBotTargetsFromHomeRows,
+  useNativeBotNeedsYouItems
+} from '../../dashboard/use-native-bot-needs-you-items'
+import {
   buildWorkspaceBoardFromWorktrees,
   type WorkspaceBoardCard
 } from '../../dashboard/workspace-board-model'
@@ -300,6 +304,12 @@ export function MobileHomeWorkspaces(props: {
     return map
   }, [botRows])
 
+  const askingBotTargets = useMemo(
+    () => collectAskingBotTargetsFromHomeRows(botRows, data.allClients),
+    [botRows, data.allClients]
+  )
+  const botNeedsYou = useNativeBotNeedsYouItems(askingBotTargets)
+
   const dashboardWorktreeSources = useMemo(() => {
     const sources: DashboardWorktreeSource[] = []
     for (const host of hosts) {
@@ -320,10 +330,21 @@ export function MobileHomeWorkspaces(props: {
         defaultHostId: quotaHost?.id ?? hosts[0]?.id ?? '',
         worktrees: dashboardWorktreeSources,
         botNamesByWorktreeId: dashboardBotNames,
+        botNeedsYouItems: botNeedsYou.items,
+        botNeedsYouFallbacks: botNeedsYou.fallbacks,
         now: quotaNow,
         t
       }),
-    [dashboardBotNames, dashboardWorktreeSources, hosts, quotaHost?.id, quotaNow, t]
+    [
+      botNeedsYou.fallbacks,
+      botNeedsYou.items,
+      dashboardBotNames,
+      dashboardWorktreeSources,
+      hosts,
+      quotaHost?.id,
+      quotaNow,
+      t
+    ]
   )
 
   const workspaceBoardSummary = useMemo(
@@ -353,7 +374,9 @@ export function MobileHomeWorkspaces(props: {
         hostId: card.hostId,
         worktreeId: card.worktreeId,
         name: card.workspaceName,
-        paneKey: card.paneKey
+        ...(card.paneKey ? { paneKey: card.paneKey } : {}),
+        ...(card.botItem ? { botItem: card.botItem } : {}),
+        ...(card.executionHost ? { executionHost: card.executionHost } : {})
       })
     },
     [openMobileSession]

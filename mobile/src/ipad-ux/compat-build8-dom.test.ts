@@ -172,13 +172,15 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
           bucket: 'needs-you',
           cards: [
             {
-              id: 'h1:wt-bot:structured-agent-session-s1:main',
+              id: 'h1:bot-item:b1:item-69',
               hostId: 'h1',
-              worktreeId: 'wt-bot',
-              paneKey: 'structured-agent-session-s1:main',
-              sessionId: 's1',
+              worktreeId: 'folder:wt-bot',
+              paneKey: 'bot-item:item-69',
+              botItem: null,
+              executionHost: null,
+              sessionId: null,
               workspaceName: 'Ops Bot',
-              title: 'Approve deploy',
+              title: '#69 Approve deploy',
               statusText: 'Waiting for input',
               bucket: 'needs-you',
               dotState: 'waiting',
@@ -186,8 +188,9 @@ function baseConfig(overrides: Record<string, string> = {}): Record<string, stri
               unread: true,
               timeAt: 1700000000000,
               ageLabel: '2m',
-              agentType: 'claude',
-              isBot: true
+              agentType: null,
+              isBot: true,
+              itemKind: 'bot-item'
             }
           ]
         },
@@ -444,19 +447,26 @@ describe('MobileWebShellBuild8Compat DOM integration', () => {
       '[data-orca-workspace-open="wt-app"]'
     ) as HTMLButtonElement
     openWsBtn.click()
-    expect(posted).toContainEqual({ action: 'openWorkspaceCard', worktreeId: 'wt-app' })
+    expect(posted).toContainEqual({
+      action: 'openWorkspaceCard',
+      worktreeId: 'wt-app',
+      executionHost: ''
+    })
     expect(doc.getElementById('orca-compat-dashboard-modal')).toBeNull()
 
-    // Reopen, click Agent card -> posts openDashboardCard & closes modal
+    // Reopen, verify Bot needs-you item badge, click card -> posts openDashboardCard & closes modal
     boardBtn.click()
     doc.getElementById('orca-compat-board-tab-agents')!.click()
+    expect(doc.querySelector('[data-orca-dashboard-bot-item-badge="1"]')).not.toBeNull()
     const agentCard = doc.querySelector('[data-orca-dashboard-card]') as HTMLButtonElement
     agentCard.click()
     expect(posted).toContainEqual({
       action: 'openDashboardCard',
-      worktreeId: 'wt-bot',
-      paneKey: 'structured-agent-session-s1:main',
-      sessionId: 's1'
+      worktreeId: 'folder:wt-bot',
+      paneKey: 'bot-item:item-69',
+      sessionId: '',
+      botItem: '',
+      executionHost: ''
     })
     expect(doc.getElementById('orca-compat-dashboard-modal')).toBeNull()
   })
